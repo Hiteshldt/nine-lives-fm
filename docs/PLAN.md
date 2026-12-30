@@ -14,7 +14,17 @@ On 30 December 2026 the project changed direction, from a stealth game about a p
 | 4 | The Forge | Colin the Cyclops, one contact lens | Loses it and pats the floor |
 | 5 | Upstairs, home of the gods | Bronton, god of thunder, up past his bedtime | Yawns |
 
-It ends when Tuna falls asleep on the god, because nobody may move a sleeping cat.
+It ends when Tuna falls asleep on the god, because nobody may move a sleeping cat. Then everyone he helped turns up and does the same.
+
+## Who he meets
+
+| Who | Where | What they're for |
+|---|---|---|
+| Crumb, a mouse in a thimble helmet | A vase in Naptos | Comes along, fetches sardines and startles monsters with cymbals |
+| The Duchess, the gods' own cat | Four worlds | Has the sunbeam. Two duels, then a change of heart |
+| Icarus | Every world | Nearly has it working |
+| Fifteen kittens | Cages off the road | Follow him in a line, and share the sunbeam at the end |
+| Phyllis, Stavros, Sharon, Bolt and the doorman | One in each world | Want soup, a scratch, a ticket, a friend and a name on the list |
 
 ## Rules we keep
 

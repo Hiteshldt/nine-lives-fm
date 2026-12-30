@@ -233,3 +233,27 @@ Claude Code with Claude Opus 5.6:
 | Watching the recorded video | Beating a boss whited out the screen for two seconds | A softer flash |
 
 The scripted player finished all five worlds in Chrome with no errors, on easy and normal. It loses on Lion about two times in three, always to Bronton. The game held 60 frames a second at 3024x1720, and on a laptop-sized screen with the processor slowed four times. It also ran without errors at 60 frames a second in WebKit, the engine Safari uses. Firefox and real phones haven't been tested. 82 tests pass. No person has played this version yet.
+
+## 30 December 2026 · Much bigger, continuous and long
+
+> this is huge, but needs to be much bigger, the levels to be bigger conitnouse and long, story also, add chracters, visually it snice, but could be much better
+
+Claude Code with Claude Opus 5.6:
+
+- **Long roads.** Each world is now one continuous road with side paths, a village, a maze or a crossing, instead of a handful of rooms. A small builder turns a list of places into land, bridges, gates, crowds and scenery. There is 2.4 times as much ground as before, and nearly twice as many monsters. The scripted player needs 20 to 30 minutes for the whole story.
+- **Characters.** Crumb the mouse, who joins the fight. The Duchess, a rival who has the sunbeam. Icarus, who falls into every world. Stavros, Bolt and fifteen caged kittens. All drawn by scripts, like everyone else.
+- **Story.** Twelve short scenes acted out on the road, two duels, a painted map between worlds and a new ending. No line is longer than six words, and a test checks that.
+- **Picture.** The time of day changes along each road, with rain, fireflies, stars and an aurora. The sea reflects the land. Birds scatter, fish jump, and ships and a very large stone cat stand offshore.
+- **Kinder for a longer game.** Walking past a scratching post saves everything done so far, and the gold arrow now follows the road instead of pointing across the sea.
+- **Two more CC0 sounds**, a rain loop and a tune for the Duchess, checked and listed like the rest.
+
+| Found by | Problem | Fix |
+|---|---|---|
+| The arrow's path-finding | The only way out of a maze could be a crack at its edge | Mazes are carved through full-size squares only |
+| Unit test | A side path in the forge was blocked by a bush | Nothing grows where people walk |
+| Pictures of each scene | Scenes in places with monsters only started after the fight | Monsters wait for the scene to finish |
+| Pictures of each scene | The mouse made his entrance behind a tree | Actors stand in the open, and trees fade for them |
+| Pictures from Chrome | The ending's light washed out the hero | Softer light, and the others lie around him |
+| Thinking about a real player | Quitting could lose ten minutes | Checkpoints |
+
+The whole story was played in Chrome by the scripted player with no errors, and each world was run in WebKit. Both held 60 frames a second. 107 tests pass. No person has played this version yet.

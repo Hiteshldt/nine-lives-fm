@@ -4,13 +4,15 @@
 
 **[Play it in your browser](https://nine-lives-fm.vercel.app)**. Free, no login.
 
-![Tuna, a small cat with a very large fish, in a garden of pink trees and rabbit-shaped hedges](docs/screenshot.jpg)
+![Tuna, a small cat with a very large fish, takes on fauns and bees in a garden of pink trees and rabbit-shaped hedges](docs/screenshot.jpg)
 
-A funny top-down action RPG, made for the [Ultimate AI Game Hackathon](https://starfieldlabs.ai/ai-hackathons/ultimate-ai-game-hackathon). Tuna, a temple cat, fights through the ruins of his home, Medusa's garden, the underworld, the Cyclops' forge and the mountain of the gods. Almost none of it is explained in words.
+A funny top-down action RPG, made for the [Ultimate AI Game Hackathon](https://starfieldlabs.ai/ai-hackathons/ultimate-ai-game-hackathon). Tuna, a temple cat, walks and fights his way from his village by the sea, through Medusa's garden, the underworld and the Cyclops' forge, to the mountain of the gods. Almost none of it is explained in words.
 
-- Five worlds, eleven kinds of monster and five bosses, each with a way of making a fool of itself
+- Five worlds, each one long road with villages, mazes, crossings and side paths. The day turns to night as you walk, and it rains
+- A story acted out along the way: a mouse who fights beside you, a spoilt rival with your sunbeam, and Icarus, who keeps falling out of the sky
+- Fifteen kinds of monster, some of them enormous, and five bosses who each make a fool of themselves
 - Five weapons, from a letter opener to a frying pan that bats shots back, six relics and nine gifts to learn
-- Traps that hurt monsters as much as you, and fifteen hidden golden sardines
+- Traps that hurt monsters as much as you, fifteen hidden golden sardines, and fifteen caged kittens who follow you once they're out
 - Three difficulties: House cat, Alley cat and Lion
 - Nine lives. If you stop moving he falls asleep, and that heals him
 
@@ -46,7 +48,7 @@ No account, API key or network service is needed to play.
 | Talk, open, scratch | E | Tap the claw above it |
 | Pause, mute | P, M | Buttons |
 
-Everything warns you before it hits. A dodge goes straight through an attack. Scratching posts heal you, fill your tin and save your place.
+Everything warns you before it hits. A dodge goes straight through an attack. Walking past a scratching post saves your place. Scratching it heals you and fills your tin. The gold arrow at your feet shows the way.
 
 ## How it's built
 
@@ -68,21 +70,21 @@ TypeScript, Phaser 4 and Vite. The rules know nothing about the screen.
       light, shaders   bars, menus     music            the Chorus
 ```
 
-`src/session.ts` connects these and runs the story from title to ending.
+`src/session.ts` connects these and runs the story from title to ending. The scenes along the road are short scripts in [plays.ts](src/content/plays.ts), acted out by [director.ts](src/game/director.ts).
 
-**Fights** ([src/sim](src/sim)). Combos, dodges, eleven monster behaviours, traps and five bosses are plain functions over plain data. Every number is in [tuning.ts](src/sim/tuning.ts). The same seed and the same buttons always give the same fight.
+**Fights** ([src/sim](src/sim)). Combos, dodges, fifteen monster behaviours, traps and six big fights are plain functions over plain data. Every number is in [tuning.ts](src/sim/tuning.ts). The same seed and the same buttons always give the same fight.
 
 **The Chorus** ([src/shared/verse.ts](src/shared/verse.ts)). After each realm the Chorus sings about what you really did and names omens that change the next one: more enemies, fog, harder hits, extra fish or faster learning. A verse is strict JSON checked against a schema and a fixed list of omens. Anything unexpected is refused. Today a hand-written version goes through that check, so an AI writer can be added without the game having to trust it.
 
-**Worlds** ([src/content/realms.ts](src/content/realms.ts), [tools/art/ground.ts](tools/art/ground.ts)). Each realm is a short script of ovals and roads. The rules use it as a map, and the art script paints one large picture from the same data.
+**Worlds** ([src/content/realms.ts](src/content/realms.ts), [src/content/journey.ts](src/content/journey.ts), [tools/art/ground.ts](tools/art/ground.ts)). Each world is a list of places: how far from the last one, what's there and who minds. `journey.ts` turns that into land, roads, gates, mazes and crowds, the rules use it as a map, and the art script paints one large picture from the same data. The tests walk every world to check that everything can be reached and no gate can be walked around.
 
-**Light and water** ([src/game](src/game)). [sea.ts](src/game/sea.ts) works out water, lava, mist or cloud at the size of the game's own pixels, using a map of how far each spot is from the shore. [lens.ts](src/game/lens.ts) is what you see everything through: bloom, shockwaves, heat haze and colour. If the machine can't keep up, it turns the expensive parts off by itself.
+**Light and water** ([src/game](src/game)). [sea.ts](src/game/sea.ts) works out water, lava, mist or cloud at the size of the game's own pixels, using a map of how far each spot is from the shore, with the land reflected in it. [hours.ts](src/game/hours.ts) sets the time of day, colour and rain for each stretch of road. [lens.ts](src/game/lens.ts) is what you see everything through: bloom, shockwaves, heat haze and colour. If the machine can't keep up, it turns the expensive parts off by itself.
 
 **Art** ([tools/art](tools/art)). The worlds, characters and scenery are drawn by code. Some explosions and flames are public-domain animations.
 
 **Sound** ([src/audio](src/audio), [tools/sound](tools/sound)). Recorded effects are placed left, right, near or far. Music is streamed and opens up as a fight gets hotter. [docs/ASSETS.md](docs/ASSETS.md) lists every source.
 
-**Balance** ([tools/bot](tools/bot)). A scripted player with adjustable reflexes explores, fights and dodges through the whole story. The tests fail if the easy setting can't be finished with slow reactions, or if any monster strikes without a warning.
+**Balance** ([tools/bot](tools/bot)). A scripted player with adjustable reflexes explores, fights and dodges through the whole story, which takes it 20 to 30 minutes. The tests fail if the easy setting can't be finished with slow reactions, or if any monster strikes without a warning.
 
 ## How AI was used
 
@@ -91,7 +93,7 @@ TypeScript, Phaser 4 and Vite. The rules know nothing about the screen.
 | Claude Code (VS Code extension) | Claude Opus 5.6 | Wrote this version: design, story, code, shaders, the scripts that draw the art, tests, and play-testing in Chrome. Found and checked the public-domain sounds and effects |
 | OpenAI Codex | GPT-6 | Redrew the earlier radio game. Tuna's portrait, body, tail and scarf, and the small cat he's based on, come from that work |
 
-Hitesh Gupta wrote the original brief and chose the direction: an ancient, funny, story-based RPG about this cat, then bigger worlds, richer effects, real sound and far fewer words. [AI_LOG.md](AI_LOG.md) has the prompts and what came of them, starting with the first.
+Hitesh Gupta wrote the original brief and chose the direction: an ancient, funny, story-based RPG about this cat, then bigger worlds, richer effects, real sound and far fewer words, and then long continuous levels with more story and characters. [AI_LOG.md](AI_LOG.md) has the prompts and what came of them, starting with the first.
 
 No AI runs inside the game yet.
 

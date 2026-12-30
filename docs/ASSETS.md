@@ -19,6 +19,7 @@ These come from [OpenGameArt](https://opengameart.org). Each page was checked on
 | Used for | Title | By |
 |---|---|---|
 | Music | [Battle Theme A](https://opengameart.org/content/battle-theme-a) | cynicmusic |
+| Music | [The Lord's Court](https://opengameart.org/content/the-lords-court) | Umplix |
 | Music | [Boss Battle Music](https://opengameart.org/content/boss-battle-music) | SubspaceAudio |
 | Music | [Boss Battle Theme](https://opengameart.org/content/boss-battle-theme) | CleytonKauffman |
 | Music | [Crystal Cave (song18)](https://opengameart.org/content/crystal-cave-song18) | cynicmusic |
@@ -40,6 +41,7 @@ These come from [OpenGameArt](https://opengameart.org). Each page was checked on
 | Sound | [75 CC0 breaking / falling / hit sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | rubberduck |
 | Sound | [80 CC0 creature SFX](https://opengameart.org/content/80-cc0-creature-sfx) | rubberduck |
 | Sound | [80 CC0 RPG SFX](https://opengameart.org/content/80-cc0-rpg-sfx) | rubberduck |
+| Sound | [Amb Rain Loop 1](https://opengameart.org/content/amb-rain-loop-1) | Kresiek The Furry |
 | Sound | [Ambient Bird Sounds](https://opengameart.org/content/ambient-bird-sounds) | isaiah658 |
 | Sound | [Cat Purr & Meow](https://opengameart.org/content/cat-purr-meow) | Kerzoven |
 | Sound | [Fireplace Sound loop](https://opengameart.org/content/fireplace-sound-loop) | PagDev |
