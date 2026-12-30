@@ -86,7 +86,7 @@ export class HostParty {
         continue;
       }
       // A knock is answered quickly to begin with. After a minute there's less of a hurry.
-      await later(Date.now() - since < 60_000 ? 1300 : 3000);
+      await later(Date.now() - since < 90_000 ? 700 : 3000);
       if (!this.looking || this.chairs.size >= PARTY.most - 1) continue;
       try {
         for (const { slot, offer } of (await knocks(this.room)).guests) if (!this.chairs.has(slot)) void this.welcome(slot, offer);
@@ -216,8 +216,8 @@ export class GuestParty {
     try {
       const { slot, key } = await knock(code, await link.offer());
       let answer: string | null = null;
-      for (let tries = 0; tries < 24 && !answer; tries++) {
-        await later(700);
+      for (let tries = 0; tries < 36 && !answer; tries++) {
+        await later(400);
         answer = (await replyTo(code, slot, key)).answer;
       }
       if (!answer) throw new RoomError('gone');

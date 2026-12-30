@@ -1,6 +1,8 @@
 /** Anyone's idea of their own address on the internet comes from one of these. Nothing about the game goes through them. */
 const HELP: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
-const PATIENCE = 2200;
+/** The longest to wait for the ways there are to be found, and how long to give the rest once there's a good one. */
+const PATIENCE = 1800;
+const STRAGGLERS = 150;
 const BLIP = 6000;
 
 /**
@@ -50,8 +52,10 @@ export class Link {
   private async card(): Promise<string> {
     if (this.peer.iceGatheringState !== 'complete') {
       await new Promise<void>((done) => {
-        const timer = setTimeout(done, PATIENCE);
-        this.peer.addEventListener('icegatheringstatechange', () => { if (this.peer.iceGatheringState === 'complete') { clearTimeout(timer); done(); } });
+        setTimeout(done, PATIENCE);
+        this.peer.addEventListener('icegatheringstatechange', () => { if (this.peer.iceGatheringState === 'complete') done(); });
+        // An address the rest of the internet can use is the one that matters.
+        this.peer.addEventListener('icecandidate', (e) => { if (e.candidate?.type === 'srflx') setTimeout(done, STRAGGLERS); });
       });
     }
     return this.peer.localDescription!.sdp;
