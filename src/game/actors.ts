@@ -2,7 +2,7 @@ import type Phaser from 'phaser';
 import { lerp } from '../sim/geometry.ts';
 import type { Hero } from '../sim/hero.ts';
 import { BOSSES, WEAPONS } from '../sim/tuning.ts';
-import type { Vec, WeaponId } from '../sim/types.ts';
+import type { Role, Vec, WeaponId } from '../sim/types.ts';
 import type { Foe } from '../sim/world.ts';
 import { CAT_SIZE, FOOT } from '../shared/spriteSize.ts';
 import { ATLAS, DEPTH, PX, type Mood } from './art.ts';
@@ -33,6 +33,9 @@ class Cast {
   }
 }
 
+/** What each kind of cat is called in the sprite sheet. */
+export const SPRITES: Record<Role, string> = { sword: 'cat', bow: 'bow', mage: 'mage' };
+
 export class HeroView {
   /** Feet, in world pixels. */
   readonly at: Vec = { x: 0, y: 0 };
@@ -45,11 +48,13 @@ export class HeroView {
   private walked = 0;
   private clock = 0;
   private spin = 0;
+  private readonly who: string;
 
-  constructor(scene: Phaser.Scene, sun: Sun) {
+  constructor(scene: Phaser.Scene, sun: Sun, role: Role) {
+    this.who = SPRITES[role];
     this.cast = sun && new Cast(scene, sun);
     this.shadow = scene.add.image(0, 0, ATLAS, 'shadow').setDepth(DEPTH.shadow);
-    this.sprite = scene.add.image(0, 0, ATLAS, 'cat_idle_side_0').setOrigin(0.5, CAT_SIZE.ground / CAT_SIZE.h);
+    this.sprite = scene.add.image(0, 0, ATLAS, `${this.who}_idle_side_0`).setOrigin(0.5, CAT_SIZE.ground / CAT_SIZE.h);
     this.weapon = scene.add.image(0, 0, ATLAS, 'w_opener').setOrigin(0.12, 0.5);
   }
 
@@ -79,6 +84,8 @@ export class HeroView {
       this.flip = turn === 2;
       frame = `cat_leap_${this.facing}_0`;
     }
+    frame = frame.replace('cat', this.who);
+    for (const part of [this.sprite, this.shadow]) part.setVisible(!hero.gone);
     const depth = DEPTH.standing(this.at.y);
     const blinkOut = !scene && hero.safe > 0 && !hero.dash && hero.spin <= 0 && Math.floor(this.clock * 16) % 2 === 0 && !down;
     this.sprite.setPosition(this.at.x, this.at.y).setFrame(frame).setFlipX((this.facing === 'side' || hero.napping || down) && this.flip).setDepth(depth).setAlpha(blinkOut ? 0.45 : 1);
@@ -86,7 +93,7 @@ export class HeroView {
     else this.sprite.clearTint();
     this.shadow.setPosition(this.at.x, this.at.y);
     this.cast?.follow(this.sprite, this.at, 0);
-    this.drawWeapon(hero, depth, down || hero.napping);
+    this.drawWeapon(hero, depth, down || hero.napping || hero.gone);
   }
 
   private drawWeapon(hero: Hero, depth: number, away: boolean): void {
@@ -94,8 +101,13 @@ export class HeroView {
     const s = hero.swing;
     let angle: number;
     let out = 8;
+    const bow = hero.weapon === 'bow', wand = hero.weapon === 'wand';
     if (hero.spin > 0) angle = this.spin * 1.6;
-    else if (s) {
+    else if (s && (bow || wand)) {
+      const t = Math.min(1, s.t / 0.2);
+      angle = s.angle + (wand ? Math.sin(t * Math.PI) * -0.7 : 0);
+      out = bow ? 6 - Math.sin(t * Math.PI) * 3 : 7;
+    } else if (s) {
       const t = Math.min(1, Math.max(0, (s.t - stats.windup * 0.7) / 0.12));
       const way = s.stage % 2 === 0 ? 1 : -1;
       const sweep = Math.min(stats.arc, 1.5);
@@ -115,6 +127,8 @@ export const SLASH: Record<WeaponId, [number, number, number]> = {
   pan: [0xffffff, 0xd8dcf0, 0xff8a4a],
   yarn: [0xffffff, 0xff9a8a, 0xe8483f],
   fork: [0xffffff, 0xfff0a0, 0x7fa8ff],
+  bow: [0xffffff, 0xd8ff9a, 0x6ab84a],
+  wand: [0xffffff, 0xf0b8ff, 0x9a5aff],
 };
 
 const HOVERS = ['shade', 'harpy', 'cherub', 'bee', 'bat', 'book'];

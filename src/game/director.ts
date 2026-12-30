@@ -73,7 +73,8 @@ export class Director {
     this.stage = stage;
     this.world = world;
     this.cues = cues;
-    const { hero } = world;
+    // The story is about whoever's hosting. Everyone else is in it as a friend.
+    const hero = world.heroes[0]!;
     this.tuna = { at: hero.at, z: 0, faces: 1, tall: 30, frames: [], fps: 1, spin: 0, top: false, image: null, shadow: null };
     Object.assign(hero, { vel: { x: 0, y: 0 }, swing: null, dash: null, napping: false });
   }
@@ -145,13 +146,13 @@ export class Director {
   }
 
   face(who: Actor, at: Vec): void {
-    if (who === this.tuna) this.world.hero.heading = angleTo(who.at, at);
+    if (who === this.tuna) this.world.heroes[0]!.heading = angleTo(who.at, at);
     else who.faces = at.x < who.at.x ? -1 : 1;
   }
 
   /** Runs or walks to a spot, in tiles a second. `hop` is for those who bounce. */
   walk(who: Actor, to: Vec, speed: number, hop = 0): Promise<void> {
-    const from = { ...who.at }, seconds = Math.max(0.05, dist(from, to) / speed), { hero } = this.world;
+    const from = { ...who.at }, seconds = Math.max(0.05, dist(from, to) / speed), hero = this.world.heroes[0]!;
     this.face(who, to);
     const name = this.nameOf(who);
     if (name) { who.frames = CAST[name]!.move; who.fps = CAST[name]!.fps; }
@@ -233,7 +234,7 @@ export class Director {
   /** Called once a frame, before the stage draws. */
   tick(dt: number): void {
     this.clock += dt;
-    const { hero } = this.world;
+    const hero = this.world.heroes[0]!;
     hero.prev = { ...hero.at };
     for (const task of [...this.tasks]) {
       task.t += dt;
@@ -255,7 +256,7 @@ export class Director {
     for (const a of [...this.actors]) this.drop(a);
     for (const b of this.beams) b.destroy();
     this.stage.extras = [];
-    this.world.hero.vel = { x: 0, y: 0 };
-    this.world.hero.prev = { ...this.world.hero.at };
+    this.world.heroes[0]!.vel = { x: 0, y: 0 };
+    this.world.heroes[0]!.prev = { ...this.world.heroes[0]!.at };
   }
 }

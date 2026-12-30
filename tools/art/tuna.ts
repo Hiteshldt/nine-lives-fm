@@ -1,5 +1,6 @@
 import { Ink } from './ink.ts';
-import type { Point } from './pixels.ts';
+import { rgba, type Point } from './pixels.ts';
+import type { Role } from '../../src/sim/types.ts';
 
 const ink = '#100e2a',
   indigo = '#30265b',
@@ -176,8 +177,47 @@ export function tail(t: number): Ink {
   return p;
 }
 
-/** Tuna's face with the helmet on. The helmet is a soup bowl. The crest was a brush. */
-export function hero(blink: boolean): Ink {
+/** The other two are the same shape of cat, in different fur and a different scarf. */
+const DYES: Record<Exclude<Role, 'sword'>, Record<string, string>> = {
+  bow: { [indigo]: '#8a3f24', [blue]: '#d9743a', [rim]: '#ffc88a', '#9976ae': '#ffb070', [cherry]: '#4fae4a', [red]: '#2f7a44', '#d82349': '#3f9648', [fire]: '#8fd45a', [shade]: '#1f4a34', '#ffb04e': '#e8f07a' },
+  mage: { [indigo]: '#46587e', [blue]: '#7f97c2', [rim]: '#d4e8ff', '#9976ae': '#b8cef0', [cherry]: '#8a56d8', [red]: '#5a34a0', '#d82349': '#7444c0', [fire]: '#b88af0', [shade]: '#301a5c', '#ffb04e': '#ffd76a' },
+};
+export function dye(p: Ink, role: Role): Ink {
+  if (role === 'sword') return p;
+  const swaps = new Map(Object.entries(DYES[role]).map(([from, to]) => [rgba(from).slice(0, 3).join(), rgba(to)]));
+  for (let i = 0; i < p.data.length; i += 4) {
+    const to = swaps.get(`${p.data[i]},${p.data[i + 1]},${p.data[i + 2]}`);
+    if (to && p.data[i + 3]! > 0) for (let c = 0; c < 3; c++) p.data[i + c] = to[c]!;
+  }
+  return p;
+}
+
+/** A felt cap with a feather in it. */
+function felt(p: Ink): void {
+  const [lo, mid, hi] = ['#2f6a3c', '#4f9e4a', '#8fd45a'];
+  p.curve(ink, 7, [44, 58], [30, 40], [22, 22], [28, 4]).curve('#c0392f', 5, [44, 57], [31, 40], [24, 22], [29, 7]).curve('#ff6a4a', 2.6, [43, 55], [31, 39], [24, 22], [29, 8]).curve('#ffc09a', 0.8, [44, 57], [32, 40], [25, 22], [29, 7]);
+  for (let k = 0; k < 7; k++) p.line(27 + k * 1.6, 14 + k * 6, 21 + k * 2, 12 + k * 6, '#8f2a2a');
+  p.shape(ink, [34, 72], [40, 50], [56, 33], [84, 28], [118, 40], [100, 52], [96, 70]).shape(mid, [38, 70], [43, 52], [58, 36], [84, 31], [111, 41], [97, 50], [92, 68]).shape(lo, [74, 33], [84, 31], [111, 41], [97, 50], [92, 68], [78, 69], [82, 48]).shape(hi, [44, 60], [48, 50], [60, 40], [72, 36], [60, 46], [52, 62]);
+  p.shape(ink, [28, 68], [98, 62], [106, 70], [98, 79], [36, 81], [26, 76]).shape(lo, [30, 71], [98, 65], [103, 70], [97, 76], [37, 78], [29, 75]).shape(mid, [30, 71], [98, 65], [101, 69], [36, 74]).shape(hi, [32, 71], [70, 67], [70, 69], [34, 73]);
+  p.oval(44, 62, 4, 4, '#ffd76a').oval(43, 61, 2, 2, '#fff6c8');
+}
+
+/** The hat. It came with the job. */
+function pointy(p: Ink): void {
+  const [lo, mid, hi] = ['#4a2c8c', '#7a4cc8', '#b48af0'];
+  p.shape(ink, [36, 70], [46, 44], [54, 20], [44, 4], [58, 0], [76, 10], [84, 36], [96, 66]).shape(mid, [40, 68], [50, 44], [58, 20], [49, 6], [58, 3], [73, 12], [80, 37], [92, 65]).shape(lo, [66, 8], [73, 12], [80, 37], [92, 65], [76, 67], [72, 38]).shape(hi, [46, 60], [54, 40], [61, 22], [54, 7], [66, 20], [58, 44], [52, 62]);
+  p.shape(ink, [38, 60], [94, 56], [98, 68], [36, 72]).shape('#e0a53c', [41, 62], [92, 58], [94, 66], [40, 70]).shape('#ffdf7a', [41, 62], [92, 58], [92, 61], [41, 65]);
+  p.shape(ink, [18, 70], [100, 60], [116, 68], [104, 79], [30, 83], [14, 78]).shape(lo, [20, 73], [100, 63], [111, 68], [102, 76], [31, 80], [18, 77]).shape(mid, [20, 73], [100, 63], [108, 67], [30, 76]).shape(hi, [24, 73], [66, 68], [66, 70], [28, 75]);
+  for (const [x, y, r] of [[62, 34, 3], [74, 48, 2], [56, 50, 2]] as const) p.rect(x - r, y, r * 2 + 1, 1, '#ffe88a').rect(x, y - r, 1, r * 2 + 1, '#ffe88a').rect(x - 1, y - 1, 3, 3, '#fff6c8');
+}
+
+/** The face, with whatever goes on top. Tuna's helmet is a soup bowl, and the crest was a brush. */
+export function hero(blink: boolean, role: Role = 'sword'): Ink {
+  if (role !== 'sword') {
+    const p = new Ink(150, 152).blit(dye(portrait(blink), role), 0, 43) as Ink;
+    if (role === 'bow') felt(p); else pointy(p);
+    return p;
+  }
   const p = new Ink(150, 152);
   const q = new Ink(150, 152);
   const [dark, bronze, shine, pale] = ['#8a4a1e', '#d08a32', '#ffca5c', '#fff2b0'];

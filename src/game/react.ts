@@ -22,12 +22,14 @@ export function react(stage: Stage, e: SimEvent, w: World): void {
     case 'swing': {
       const last = e.stage === 2;
       if (e.weapon === 'fork') for (const s of [-0.14, 0, 0.14]) fx.bolt(e.at, { x: e.at.x + Math.cos(e.angle + s) * e.reach, y: e.at.y + Math.sin(e.angle + s) * e.reach }, 0xffe45c, 0.14);
+      else if (e.weapon === 'bow') fx.bit(['puff_2', 'puff_3'], (e.at.x + Math.cos(e.angle) * 0.6) * PX, (e.at.y + Math.sin(e.angle) * 0.6) * PX - 8, { life: 0.2, tint: 0xd8ff9a, add: true });
+      else if (e.weapon === 'wand') fx.show('ring', { x: e.at.x + Math.cos(e.angle) * 0.8, y: e.at.y + Math.sin(e.angle) * 0.8 }, { life: 0.2, scale: last ? 0.9 : 0.5, tint: 0xd89aff });
       else if (e.weapon !== 'yarn') fx.slash(e.at, e.angle, e.reach * 0.98, e.arc, SLASH[e.weapon], e.stage % 2 === 0 ? 1 : -1, last ? 0.27 : 0.19);
-      if (e.weapon !== 'yarn') {
+      if (!['yarn', 'bow', 'wand'].includes(e.weapon)) {
         const cut = stage.grass.mow(e.at, e.angle, e.reach, Math.max(0.5, e.arc));
         for (const at of cut.slice(0, 9)) fx.burst(at, 2, stage.clippings, { angle: e.angle, spread: 1.6, speed: 70, up: 34, gravity: 90, life: 0.8, lift: 4, sprite: 'leaf' });
       }
-      if (last) { stage.jolt(2); fx.show('ring', { x: e.at.x + Math.cos(e.angle) * e.reach * 0.7, y: e.at.y + Math.sin(e.angle) * e.reach * 0.7 }, { life: 0.22, tint: SLASH[e.weapon][1], scale: 0.9 }); }
+      if (last && !['bow', 'wand'].includes(e.weapon)) { stage.jolt(2); fx.show('ring', { x: e.at.x + Math.cos(e.angle) * e.reach * 0.7, y: e.at.y + Math.sin(e.angle) * e.reach * 0.7 }, { life: 0.22, tint: SLASH[e.weapon][1], scale: 0.9 }); }
       break;
     }
     case 'special': {
@@ -40,6 +42,8 @@ export function react(stage: Stage, e: SimEvent, w: World): void {
       if (e.weapon === 'opener') for (let i = 0; i < 7; i++) stage.time.delayedCall(i * 120, () => { fx.slash(w.hero.at, i * 1.9, 2.4, 2.6, SLASH.opener, 1, 0.24); fx.show('whirl', w.hero.at, { life: 0.3, scale: 1.5 + i * 0.05 }); });
       if (e.weapon === 'herring') { fx.show('ice', e.at, { life: 0.5, scale: 1.5, tint: 0x9adfff }); fx.show('cross', e.at, { life: 0.4, scale: 1.6 }); fx.ripple(e.at, 4.6, 0xa8e4f4, 0.45); }
       if (e.weapon === 'pan') fx.show('whirl', e.at, { life: 0.5, scale: 2.4, tint: 0xffa050 });
+      if (e.weapon === 'bow') for (let i = 0; i < 16; i++) fx.bit('quill', e.at.x * PX + (Math.random() - 0.5) * 14, e.at.y * PX - 12, { vx: (Math.random() - 0.5) * 90, vy: -420 - Math.random() * 160, life: 0.5, angle: -Math.PI / 2 });
+      if (e.weapon === 'wand') { fx.show('nova', e.at, { life: 0.8, scale: 2.2, tint: 0xd89aff }); fx.show('stars', e.at, { life: 0.7, scale: 1.8, tint: 0xf0d0ff }); fx.ripple(e.at, 4.6, 0xd89aff, 0.5); }
       if (e.weapon === 'fork') fx.show('stars', e.at, { life: 0.5, scale: 1.4, tint: 0xffe45c });
       break;
     }
@@ -96,6 +100,9 @@ export function react(stage: Stage, e: SimEvent, w: World): void {
       stage.flash = 0.2;
       break;
     case 'post': fx.burst(e.at, 18, [0x9affb0, 0xffffff, 0xffe08a], { speed: 40, up: 70, gravity: -30, life: 1, sprite: 'star', add: true }); fx.show('stars', w.hero.at, { life: 0.8, scale: 1 }); fx.ripple(e.at, 3, 0x9affb0, 0.6); break;
+    case 'floored': fx.show('petal', e.at, { life: 0.7, scale: 1 }); wave(e.at, 5, 6, 0.6); stage.jolt(9); break;
+    case 'revived': fx.show('stars', e.at, { life: 0.7, scale: 1.2 }); fx.burst(e.at, 14, [0xff7aa8, 0xffffff], { speed: 40, up: 60, gravity: -10, life: 1.2, sprite: 'heart' }); fx.ripple(e.at, 3, 0xffe08a, 0.5); break;
+    case 'heal': fx.number(e.at, `+${e.amount}`, 0x8af0a0, 2); fx.burst(e.at, 10, [0x8af0a0, 0xf0d0ff], { speed: 30, up: 50, gravity: -20, life: 0.8, sprite: 'star', add: true }); break;
     case 'lit': fx.burst(e.at, 12, [0xffe08a, 0xffffff], { speed: 30, up: 60, gravity: -20, life: 0.9, lift: 20, sprite: 'star', add: true }); fx.show('ring', e.at, { life: 0.4, scale: 1.1, tint: 0xffe08a, lift: 18 }); break;
     case 'eat': fx.number(w.hero.at, `+${e.amount}`, 0x8af0a0, 2); fx.burst(w.hero.at, 12, [0x8af0a0, 0xffffff], { speed: 30, up: 50, gravity: -20, life: 0.8, sprite: 'star', add: true }); break;
     case 'level':
@@ -180,6 +187,17 @@ function boom(stage: Stage, at: Vec, look: ZoneLook, r: number, mine: boolean): 
       break;
     case 'spikes': fx.sprout('trap_spikes_up', at, 0.5); fx.burst(at, 7, [0xeef4ff, 0xb99c74], { speed: 60, up: 40, life: 0.4 }); break;
     case 'thorn': fx.sprout('trap_thorn_up', at, 0.55); fx.burst(at, 9, [0x6aa84a, 0xff8ab8, 0x2c5a3a], { speed: 70, up: 50, life: 0.6, sprite: 'leaf' }); break;
+    case 'quills':
+      for (let i = 0; i < 3; i++) fx.bit('quill', (at.x + (Math.random() - 0.5) * r) * PX, (at.y + (Math.random() - 0.5) * r * 0.6) * PX - 8, { life: 0.5, angle: Math.PI / 2 + (Math.random() - 0.5) * 0.5, depth: 10 + at.y * PX });
+      fx.burst(at, 6, [0xd8ff9a, 0xffffff], { speed: 70, up: 40, life: 0.35, add: true });
+      stage.jolt(1.2);
+      break;
+    case 'magic':
+      fx.show('nova', at, { life: 0.6, scale: r * 0.5, tint: 0xd89aff });
+      fx.burst(at, 30, [0xd89aff, 0xffffff, 0xffe8a0], { speed: 190, up: 30, gravity: 0, life: 0.6, sprite: 'star', add: true });
+      wave(r * 2, 8, 0.6);
+      stage.jolt(6);
+      break;
     case 'gaze': stage.flash = 0.14; lens.kick(0.02, 0.8); stage.jolt(3); break;
     case 'ring': stage.jolt(4); wave(r, 5, 0.9); break;
     default:

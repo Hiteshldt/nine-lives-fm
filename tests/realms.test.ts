@@ -47,10 +47,10 @@ describe.each(ORDER)('the realm "%s"', (id) => {
     let length = 0;
     const main = realm.stops.filter((s) => !s.side).map((s) => s.at);
     main.forEach((p, i) => { if (i > 0) length += Math.hypot(p.x - main[i - 1]!.x, p.y - main[i - 1]!.y); });
-    expect(length).toBeGreaterThan(200);
-    expect(realm.foes.length).toBeGreaterThan(70);
-    expect(realm.treats).toHaveLength(3);
-    expect(realm.cages).toHaveLength(3);
+    expect(length).toBeGreaterThan(400);
+    expect(realm.foes.length).toBeGreaterThan(120);
+    expect(realm.treats).toHaveLength(4);
+    expect(realm.cages).toHaveLength(4);
   });
 
   it('lets you reach everything once the gates are open', () => {

@@ -1,7 +1,7 @@
 import { along, angleTo, dist, turnTowards } from './geometry.ts';
 import { flies, hurtHero, knock, shoot, zone } from './combat.ts';
 import { blocked, slide } from './terrain.ts';
-import { CHAMPION, DIFFICULTY, DT, FOES, HERO } from './tuning.ts';
+import { CHAMPION, DIFFICULTY, DT, FOES, HERO, PARTY } from './tuning.ts';
 import type { FoeKind } from './types.ts';
 import type { Foe, World } from './world.ts';
 
@@ -27,7 +27,7 @@ function begin(w: World, foe: Foe, mode: Foe['mode'], seconds: number): void {
 /** Only a few may attack at once, so a crowd is a fight and not a blender. */
 const myTurn = (w: World, foe: Foe): boolean => {
   const busy = w.foes.filter((f) => f.hp > 0 && f !== foe && (f.mode === 'windup' || f.mode === 'strike')).length;
-  return busy < DIFFICULTY[w.difficulty].attackers + (w.omens.includes('crowd') ? 1 : 0);
+  return busy < DIFFICULTY[w.difficulty].attackers + (w.omens.includes('crowd') ? 1 : 0) + PARTY.attackers * (w.crew - 1);
 };
 
 const bulk = (foe: Foe): number => (foe.champion ? CHAMPION.damage : foe.elite ? 1.3 : 1);

@@ -201,7 +201,13 @@ function weapons(): Record<string, Ink> {
   const yarn = new Ink(19, 19).oval(9, 9, 8, 8, '#c5303f').oval(8, 8, 6, 6, '#f4524d').curve('#ff9a8a', 0.6, [2, 8], [6, 3], [12, 4], [16, 9]).curve('#ff9a8a', 0.6, [3, 12], [8, 7], [13, 9], [15, 13]).curve('#8f1f36', 0.6, [5, 15], [10, 11], [14, 6], [14, 4]).outline(K) as Ink;
   const fork = new Ink(48, 17).rect(1, 7, 33, 3, '#b07830').rect(1, 7, 33, 1, '#f2c868').rect(32, 2, 3, 13, '#f0bb45');
   for (const y of [1, 7, 13]) fork.rect(34, y, 9, 2, '#ffe07a').shape('#fff8c8', [42, y - 1], [47, y + 1], [42, y + 3]);
-  return { w_opener: opener, w_herring: herring, w_yarn: yarn, w_fork: fork.outline(K) as Ink };
+  // Two chopsticks and every rubber band in the kitchen.
+  const bow = new Ink(22, 27).curve('#8a4a26', 1.8, [6, 3], [20, 6], [20, 20], [6, 23]).curve('#d08a4a', 0.8, [6, 3], [19, 6], [19, 20], [6, 23]).line(6, 3, 4, 13, '#ff9ab8').line(4, 13, 6, 23, '#ff9ab8').rect(14, 11, 4, 5, '#4f9a4a').rect(14, 11, 4, 1, '#9ad070').outline(K) as Ink;
+  // A toy on a stick. In the right paws, terrifying.
+  const wand = new Ink(34, 17).rect(1, 8, 20, 2, '#8a5a2c').rect(1, 8, 20, 1, '#d9a45c').curve('#8a56d8', 2.2, [23, 8], [26, 3], [30, 3], [31, 6]).curve('#c8a0ff', 1, [23, 7], [26, 3], [30, 3], [31, 5]).curve('#3fa8c8', 2, [23, 10], [26, 14], [29, 14], [31, 11]).curve('#a0e8ff', 0.8, [23, 10], [26, 14], [29, 14], [31, 11]).oval(22, 9, 2, 2, '#ffd76a').outline(K) as Ink;
+  const quill = new Ink(24, 9).rect(4, 4, 16, 1, '#e8c890').shape('#ffffff', [18, 1], [23, 4], [18, 8]).shape('#ff6a5a', [1, 1], [7, 4], [1, 4]).shape('#c0392f', [1, 8], [7, 5], [1, 5]).outline(K) as Ink;
+  const magic = (i: number): Ink => new Ink(20, 20).oval(10, 10, 8 - i, 8 - i, '#6a3ac8').oval(10, 10, 6, 6, '#b47aff').oval(9, 9, 3.4, 3.4, '#ffffff').rect(i ? 1 : 9, i ? 9 : 1, i ? 18 : 2, i ? 2 : 18, '#ffe8a0') as Ink;
+  return { w_bow: bow, w_wand: wand, quill, magic_0: magic(0), magic_1: magic(1), w_opener: opener, w_herring: herring, w_yarn: yarn, w_fork: fork.outline(K) as Ink };
 }
 
 function relics(): Record<string, Ink> {

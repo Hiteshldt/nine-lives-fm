@@ -37,7 +37,7 @@ export interface Cues {
  * How it starts. No words: a cat asleep in a sunbeam, and then a very large hand. Returns a way to skip it.
  */
 export function theft(stage: Stage, w: World, cues: Cues): () => void {
-  const { hero } = w;
+  const hero = w.heroes[0]!;
   const home = { x: w.realm.start.x, y: w.realm.start.y + 0.6 };
   Object.assign(hero, { at: { ...home }, prev: { ...home }, napping: true, heading: 0 });
   stage.shade = 0xd9b0a8;

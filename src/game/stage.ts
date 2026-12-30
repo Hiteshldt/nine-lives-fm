@@ -13,7 +13,7 @@ import { Guide, nextGoal } from './guide.ts';
 import { weatherAt, type Weather } from './hours.ts';
 import { Lens } from './lens.ts';
 import { Lighting } from './lighting.ts';
-import { drawChampions, drawGates, drawHealth, drawPointer, drawZones, SHOT_GLOW } from './marks.ts';
+import { drawChampions, drawFriends, drawGates, drawHealth, drawPointer, drawZones, SHOT_GLOW } from './marks.ts';
 import { react } from './react.ts';
 import { Sea } from './sea.ts';
 import { Sky } from './sky.ts';
@@ -44,6 +44,8 @@ const PLOT = 10;
 const NEARBY = 27;
 /** How far apart kittens follow, in steps of his trail. */
 const APART = 7;
+/** Things that happen to one cat, or because of him. */
+const PERSONAL: SimEvent['type'][] = ['swing', 'special', 'hurtHero', 'saved', 'dash', 'eat', 'post', 'level', 'treat', 'nap', 'floored', 'revived', 'heal', 'hurtFoe', 'clang'];
 const CLIPPINGS: Record<RealmId, number[]> = { ruins: [0xb4c862, 0x7f9a48], garden: [0x93d873, 0x4fa85c, 0xff8ab8], below: [0x8f74d8, 0x4fe0c4], forge: [0x9a5a44, 0xff7a2c], above: [0xd4f6e4, 0x8fd0b8] };
 
 /** Draws a World. It never changes one. */
@@ -60,6 +62,8 @@ export class Stage extends Phaser.Scene {
   private mood!: Mood;
   /** The sun as it is right now. Every shadow reads from this one. */
   sun: { angle: number; length: number; alpha: number } | null = null;
+  /** Everyone playing, and which of them is you. */
+  cats: HeroView[] = [];
   hero!: HeroView;
   private foes = new Map<number, FoeView>();
   private shots = new Map<number, Phaser.GameObjects.Image>();
@@ -252,11 +256,12 @@ export class Stage extends Phaser.Scene {
     this.portal = this.add.image(realm.exit.x * PX, realm.exit.y * PX, ATLAS, 'portal').setDepth(DEPTH.floor).setVisible(false);
     this.grass = new Grass(this, realm, (x, y) => realm.props.some((p) => Math.abs(p.at.x - x) < Math.max(0.5, PROP_R[p.kind]) && Math.abs(p.at.y - y) < Math.max(0.35, PROP_R[p.kind] * 0.7)) || realm.traps.some((t) => dist(t.at, { x, y }) < 1.1));
     if (this.lens.quality < 2) this.grass.limit = 240;
-    this.hero = new HeroView(this, this.sun);
+    this.cats = w.heroes.map((h) => new HeroView(this, this.sun, h.role));
+    this.hero = this.cats[w.me]!;
     this.critters = new Critters(this, realm);
     // Whoever he'd already let out before he stopped for the day.
     for (const c of w.cages) if (!c.solid.on) this.follow(c.coat, w.hero.at);
-    if (w.hero.at.x !== realm.start.x) this.settle(w);
+    if (w.lastPost !== realm.start) this.settle(w);
     this.drift = this.mood.drift.flatMap((of) => Array.from({ length: of.count }, (_, i) => ({ image: this.add.image(0, 0, ATLAS, of.sprite).setTint(of.tints[i % of.tints.length]!).setScale(of.size ?? 1).setBlendMode(of.add ? Phaser.BlendModes.ADD : Phaser.BlendModes.NORMAL).setDepth(DEPTH.effects - 0.5), of, x: Math.random() * 800, y: Math.random() * 500, seed: Math.random() * 9 })));
     this.snap(w.hero.at);
   }
@@ -297,12 +302,21 @@ export class Stage extends Phaser.Scene {
     return this.add.image(Math.round(at.x * PX), y + sink, ATLAS, sprite).setOrigin(0.5, 1).setDepth(DEPTH.standing(y));
   }
 
+  /** True while something is happening to somebody else, so it doesn't knock your own screen about. */
+  elsewhere = false;
+
   jolt(pixels: number): void {
+    if (this.elsewhere) return;
     if (!this.calm) this.shake = Math.max(this.shake, pixels);
   }
 
   react(e: SimEvent, w: World): void {
-    react(this, e, w);
+    const other = e.who !== undefined && e.who !== w.me && PERSONAL.includes(e.type);
+    const { flash } = this;
+    this.elsewhere = this.lens.elsewhere = other;
+    react(this, e, other ? (Object.create(w, { hero: { value: w.heroes[e.who!]! } }) as World) : w);
+    if (other) this.flash = flash;
+    this.elsewhere = this.lens.elsewhere = false;
   }
 
   /** Where a spot in the world (in tiles) is on the page, in CSS pixels. */
@@ -321,7 +335,7 @@ export class Stage extends Phaser.Scene {
 
   draw(w: World, alpha: number, dt: number, focus: Vec | null): void {
     this.clock += dt;
-    this.hero.draw(w.hero, alpha, dt, w.phase === 'down' || w.phase === 'over', focus !== null);
+    w.heroes.forEach((h, i) => this.cats[i]!.draw(h, alpha, dt, h.down || w.phase === 'down' || w.phase === 'over', focus !== null));
     this.drawFoes(w, alpha, dt);
     this.drawThings(w);
     this.moveCamera(w, dt, focus);
@@ -334,7 +348,8 @@ export class Stage extends Phaser.Scene {
     this.sea?.draw(scrollX, scrollY, t, this.weather);
     this.sky?.draw(scrollX, scrollY, t, this.weather);
     this.drawFriends(w, alpha, dt);
-    const feet = [this.hero.at, ...[...this.foes.values()].filter((f) => f.solid).map((f) => f.at)];
+    const paws = this.cats.filter((_, i) => !w.heroes[i]!.gone).map((c) => c.at);
+    const feet = [...paws, ...[...this.foes.values()].filter((f) => f.solid).map((f) => f.at)];
     this.grass.draw({ x: scrollX, y: scrollY, w: this.view.w, h: this.view.h }, t, dt, feet);
 
     this.fx.begin();
@@ -344,9 +359,10 @@ export class Stage extends Phaser.Scene {
     const caught = this.fx.draw(dt, this.hero.at);
     if (caught > 0) this.onCaught(caught);
     drawHealth(this.fx, w, (kind) => FOOT[kind]!.ground);
+    if (!focus) drawFriends(this.fx, w, this.cats, t, { x: scrollX, y: scrollY, w: this.view.w, h: this.view.h });
     if (!focus) {
       // The way changes slowly, so there's no need to ask on every frame.
-      if (t > this.arrow.at + 0.2 || t < this.arrow.at) this.arrow = { at: t, way: this.guide.way(w.hero.at, nextGoal(w)) };
+      if (t > this.arrow.at + 0.2 || t < this.arrow.at) this.arrow = { at: t, way: this.guide.way(w.hero.at, w.goal ?? nextGoal(w)) };
       if (this.arrow.way !== null) drawPointer(this.fx, w, this.hero.at, t, this.arrow.way);
     }
     this.drawLight(w, dt);
@@ -354,9 +370,13 @@ export class Stage extends Phaser.Scene {
     this.flash = Math.abs(this.flash) < 0.01 ? 0 : this.flash - Math.sign(this.flash) * dt * 0.9;
     if (this.flash !== 0 && !this.calm) this.fx.pen.fillStyle(this.flash > 0 ? 0xffffff : 0xff2a1a, Math.min(0.5, Math.abs(this.flash))).fillRect(scrollX - 2, scrollY - 2, this.view.w + 4, this.view.h + 4);
     if (w.hero.napping && Math.random() < dt * 1.6) this.fx.bit('z', this.hero.at.x + 8, this.hero.at.y - 14, { vx: 8, vy: -14, life: 1.6, tint: 0xffffff });
-    if ((w.hero.dash || w.hero.spin > 0) && Math.random() < dt * 42) this.fx.ghost(this.hero.sprite, w.hero.relics.includes('cape') ? 0xff7a3c : 0x7fe8ff);
-    const moving = Math.hypot(w.hero.vel.x, w.hero.vel.y) > 2 && !w.hero.dash;
-    if (moving && Math.random() < dt * 9) this.fx.bit('puff_3', this.hero.at.x + (Math.random() - 0.5) * 6, this.hero.at.y, { life: 0.4, vy: -7, tint: 0xf0e0c8, alpha: 0.5, depth: DEPTH.shadow });
+    for (const h of w.heroes) {
+      const cat = this.cats[h.id]!;
+      if (h.gone) continue;
+      if ((h.dash || h.spin > 0) && Math.random() < dt * 42) this.fx.ghost(cat.sprite, h.relics.includes('cape') ? 0xff7a3c : 0x7fe8ff);
+      const moving = Math.hypot(h.vel.x, h.vel.y) > 2 && !h.dash;
+      if (moving && Math.random() < dt * 9) this.fx.bit('puff_3', cat.at.x + (Math.random() - 0.5) * 6, cat.at.y, { life: 0.4, vy: -7, tint: 0xf0e0c8, alpha: 0.5, depth: DEPTH.shadow });
+    }
     const down = w.phase === 'down' || w.phase === 'over';
     this.lens.color += ((down ? 0.12 : 1) - this.lens.color) * Math.min(1, dt * (down ? 2.2 : 5));
     const tired = !focus && w.hero.hp > 0 && w.hero.hp < w.hero.maxHp * 0.3 ? 0.5 + 0.25 * Math.sin(t * 6) : 0;
@@ -394,7 +414,7 @@ export class Stage extends Phaser.Scene {
       let image = this.shots.get(s.id);
       if (!image) this.shots.set(s.id, (image = this.add.image(0, 0, ATLAS, 'dot').setDepth(DEPTH.effects - 1)));
       const beat = Math.floor(this.clock * 12) % 2;
-      image.setFrame(s.look === 'arrow' ? 'arrow' : s.look === 'yarn' ? 'w_yarn' : s.look === 'shard' ? 'shard' : s.look === 'letter' ? `letter_${beat}` : `${s.look}_${beat}`).setPosition(lerp(s.prev.x, s.at.x, alpha) * PX, lerp(s.prev.y, s.at.y, alpha) * PX - 8);
+      image.setFrame(s.look === 'arrow' ? 'arrow' : s.look === 'yarn' ? 'w_yarn' : s.look === 'quill' ? 'quill' : s.look === 'shard' ? 'shard' : s.look === 'letter' ? `letter_${beat}` : `${s.look}_${beat}`).setPosition(lerp(s.prev.x, s.at.x, alpha) * PX, lerp(s.prev.y, s.at.y, alpha) * PX - 8);
       image.setRotation(s.look === 'yarn' ? this.clock * 18 : s.look === 'soul' ? 0 : s.angle);
       if (Math.random() < dt * 40) this.fx.bit(['puff_2', 'puff_3'], image.x, image.y, { life: 0.32, tint: SHOT_GLOW[s.look], depth: DEPTH.effects - 2, add: true });
     }
@@ -430,7 +450,7 @@ export class Stage extends Phaser.Scene {
       image.setVisible(p !== undefined);
       if (p) image.setPosition(p.at.x * PX, p.at.y * PX - 6 + Math.sin(this.clock * 4 + i) * 2).setDepth(DEPTH.standing(p.at.y * PX));
     });
-    const hiders = [this.hero.at, ...this.extras, ...[...this.foes.values()].map((f) => f.at)];
+    const hiders = [...this.cats.map((c) => c.at), ...this.extras, ...[...this.foes.values()].map((f) => f.at)];
     for (const image of this.tall) {
       if (!image.visible) continue;
       const hiding = hiders.some((f) => f.y < image.y - 3 && f.y > image.y - image.height && Math.abs(f.x - image.x) < image.width / 2 + 3);
@@ -497,12 +517,12 @@ export class Stage extends Phaser.Scene {
     const { light, mood } = this;
     const t = this.clock;
     light.begin(scrollX, scrollY, this.shade ?? (w.omens.includes('fog') ? this.weather.fog : this.weather.ambient));
-    light.glow('glow_big', this.hero.at.x, this.hero.at.y - 8, mood.hero, 0.9, w.omens.includes('fog') ? 1.1 : 1.3);
+    for (const h of w.heroes) if (!h.gone) light.glow('glow_big', this.cats[h.id]!.at.x, this.cats[h.id]!.at.y - 8, mood.hero, h.id === w.me ? 0.9 : 0.75, w.omens.includes('fog') ? 1.1 : 1.3);
     for (const lamp of this.lamps) {
       const l = LIT[lamp.kind]!;
       light.glow(l.size, lamp.x, lamp.y - l.lift * 0.4, l.tint, l.flicker ? 0.86 + Math.sin(t * 11 + lamp.x) * 0.08 + Math.sin(t * 23 + lamp.y) * 0.05 : 0.8 + Math.sin(t * 2 + lamp.x) * 0.1, l.scale);
     }
-    this.critters.draw({ x: scrollX, y: scrollY, w: this.view.w, h: this.view.h }, t, dt, [this.hero.at, ...[...this.foes.values()].map((f) => f.at)], this.weather.night, this.fx, light);
+    this.critters.draw({ x: scrollX, y: scrollY, w: this.view.w, h: this.view.h }, t, dt, [...this.cats.map((c) => c.at), ...[...this.foes.values()].map((f) => f.at)], this.weather.night, this.fx, light);
     for (const c of w.cages) if (c.solid.on) light.glow('glow_mid', c.at.x * PX, c.at.y * PX - 12, 0xfff0c0, 0.8 + Math.sin(t * 4) * 0.12, 1.2);
     if (w.friend) light.glow('glow_mid', w.friend.at.x * PX, w.friend.at.y * PX - 6, 0xffe8c8, 0.6);
     this.untilMew -= dt;

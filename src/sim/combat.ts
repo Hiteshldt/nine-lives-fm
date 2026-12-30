@@ -1,6 +1,7 @@
 import { along, angleDelta, angleTo, dist } from './geometry.ts';
 import { hitsSolid, slide, solidBetween } from './terrain.ts';
-import { BOSSES, CHAPTER, DIFFICULTY, DT, FOES, HERO } from './tuning.ts';
+import { BOSSES, CHAPTER, DIFFICULTY, DT, FOES, HERO, PARTY, ROLES } from './tuning.ts';
+import type { Hero } from './hero.ts';
 import type { ShotLook, Vec, ZoneLook } from './types.ts';
 import type { Foe, World } from './world.ts';
 
@@ -20,6 +21,10 @@ export interface Shot {
   rage: number;
   /** Yarn comes back. True once it has turned round. */
   returning?: boolean;
+  /** Goes through people. */
+  pierce: boolean;
+  /** Which player threw it, if one did. */
+  owner: number;
   by: string;
 }
 
@@ -42,16 +47,28 @@ export interface Zone {
   mine: boolean;
   /** Traps hurt whoever is standing there, monsters included. */
   both: boolean;
-  spent: boolean;
+  /** Players it has already hurt. */
+  spent: Set<number>;
   hit: Set<number>;
+  owner: number;
   by: string;
+}
+
+/** Does something on one player's behalf, and puts their name on whatever comes of it. */
+export function as(w: World, hero: Hero, act: () => void): void {
+  const [from, before] = [w.events.length, w.hero];
+  w.hero = hero;
+  act();
+  for (let i = from; i < w.events.length; i++) w.events[i]!.who ??= hero.id;
+  w.hero = before;
 }
 
 export const isBoss = (foe: Foe): boolean => foe.kind in BOSSES;
 export const steady = (foe: Foe): boolean => isBoss(foe) || foe.elite || foe.champion || !!FOES[foe.kind as keyof typeof FOES].steady;
 
-export function shoot(w: World, o: { look: ShotLook; at: Vec; angle: number; speed: number; damage: number; mine?: boolean; seconds?: number; r?: number; rage?: number; by: string }): Shot {
-  const shot: Shot = { id: w.nextId++, look: o.look, at: { ...o.at }, prev: { ...o.at }, angle: o.angle, speed: o.speed, r: o.r ?? 0.24, damage: o.damage, mine: o.mine ?? false, left: o.seconds ?? 2.6, hit: new Set(), rage: o.rage ?? 0, by: o.by };
+export function shoot(w: World, o: { look: ShotLook; at: Vec; angle: number; speed: number; damage: number; mine?: boolean; seconds?: number; r?: number; rage?: number; pierce?: boolean; by: string }): Shot {
+  const shot: Shot = { id: w.nextId++, look: o.look, at: { ...o.at }, prev: { ...o.at }, angle: o.angle, speed: o.speed, r: o.r ?? 0.24, damage: o.damage, mine: o.mine ?? false, left: o.seconds ?? 2.6, hit: new Set(), rage: o.rage ?? 0, pierce: o.pierce ?? false, owner: w.hero.id, by: o.by };
+  if (w.echo === 'replay') return shot;
   w.shots.push(shot);
   w.events.push({ type: 'shot', at: { ...o.at }, look: o.look });
   return shot;
@@ -59,7 +76,8 @@ export function shoot(w: World, o: { look: ShotLook; at: Vec; angle: number; spe
 
 export function zone(w: World, o: { look: ZoneLook; shape?: Zone['shape']; at: Vec; angle?: number; r: number; width?: number; warn: number; live?: number; damage: number; mine?: boolean; both?: boolean; by: string }): Zone {
   const warn = o.mine ? o.warn : o.warn * DIFFICULTY[w.difficulty].warning;
-  const z: Zone = { id: w.nextId++, look: o.look, shape: o.shape ?? 'circle', at: { ...o.at }, angle: o.angle ?? 0, r: o.r, width: o.width ?? 0.6, warn, warnFor: warn, live: 0, liveFor: o.live ?? 0.12, damage: o.damage, mine: o.mine ?? false, both: o.both ?? false, spent: false, hit: new Set(), by: o.by };
+  const z: Zone = { id: w.nextId++, look: o.look, shape: o.shape ?? 'circle', at: { ...o.at }, angle: o.angle ?? 0, r: o.r, width: o.width ?? 0.6, warn, warnFor: warn, live: 0, liveFor: o.live ?? 0.12, damage: o.damage, mine: o.mine ?? false, both: o.both ?? false, spent: new Set(), hit: new Set(), owner: w.hero.id, by: o.by };
+  if (w.echo) return z;
   w.zones.push(z);
   w.events.push({ type: 'warn', at: { ...o.at }, look: o.look });
   return z;
@@ -67,7 +85,7 @@ export function zone(w: World, o: { look: ZoneLook; shape?: Zone['shape']; at: V
 
 /** `rage` is how much this kind of hit feeds the meter. Specials feed it nothing, or one special would pay for the next. */
 export function hurtFoe(w: World, foe: Foe, amount: number, angle: number, push: number, big: boolean, rage = 0): void {
-  if (foe.hp <= 0) return;
+  if (foe.hp <= 0 || w.echo) return;
   if (isBoss(foe) && !foe.awake) return;
   // A crab only minds from behind, or while it's getting its breath back.
   const shell = foe.kind === 'crab' && !foe.champion && foe.mode !== 'recover' && foe.mode !== 'stun' && Math.abs(angleDelta(foe.heading, angle + Math.PI)) < 1.1;
@@ -86,7 +104,7 @@ export function hurtFoe(w: World, foe: Foe, amount: number, angle: number, push:
   foe.hp -= dealt;
   foe.hurt = 0.16;
   foe.awake = true;
-  hero.fury = Math.min(HERO.fury.max, hero.fury + rage * HERO.fury.perHit * (1 + 0.2 * hero.boons.grudge));
+  hero.fury = Math.min(HERO.fury.max, hero.fury + rage * HERO.fury.perHit * ROLES[hero.role].rage * (1 + 0.2 * hero.boons.grudge));
   w.events.push({ type: 'hurtFoe', at: { ...foe.at }, amount: dealt, big: big || crit, id: foe.id, angle });
   if (!steady(foe)) {
     foe.vel = { x: Math.cos(angle) * push, y: Math.sin(angle) * push };
@@ -101,9 +119,9 @@ export function hurtFoe(w: World, foe: Foe, amount: number, angle: number, push:
 
 export function hurtHero(w: World, amount: number, from: Vec, by: string, hot = false): boolean {
   const { hero } = w;
-  if (hero.safe > 0 || w.phase !== 'playing') return false;
+  if (hero.safe > 0 || hero.down || hero.gone || w.phase !== 'playing') return false;
   // The mitt is for things that are hot, sharp, or come out of the floor.
-  const scale = CHAPTER.damage(w.realm.chapter) * (hot && hero.relics.includes('mitt') ? 0.4 : 1) * DIFFICULTY[w.difficulty].foeDamage * (hero.relics.includes('helmet') ? 0.8 : 1) * (w.omens.includes('grudges') ? 1.15 : 1);
+  const scale = CHAPTER.damage(w.realm.chapter) * (hot && hero.relics.includes('mitt') ? 0.4 : 1) * DIFFICULTY[w.difficulty].foeDamage * (hero.relics.includes('helmet') ? 0.8 : 1) * (w.omens.includes('grudges') ? 1.15 : 1) * (1 + PARTY.damage * (w.crew - 1));
   const dealt = Math.max(1, Math.round(amount * scale));
   hero.hp -= dealt;
   hero.safe = HERO.mercy;
@@ -136,12 +154,15 @@ export function foesInArc(w: World, at: Vec, angle: number, reach: number, arc: 
 }
 
 export function breakVases(w: World, at: Vec, reach: number, angle: number | null, arc: number): void {
+  if (w.echo) return;
   for (const cage of w.cages) {
     if (!cage.solid.on || dist(at, cage.at) > reach + 0.8 || w.foes.some((f) => f.awake && f.hp > 0 && dist(f.at, cage.at) < 7)) continue;
     if (angle !== null && Math.abs(angleDelta(angle, angleTo(at, cage.at))) > arc + 0.5) continue;
     cage.solid.on = false;
-    w.hero.freed.push(cage.coat);
-    w.hero.hp = w.hero.maxHp;
+    for (const h of w.heroes) {
+      h.freed.push(cage.coat);
+      if (!h.down) h.hp = h.maxHp;
+    }
     w.events.push({ type: 'freed', at: { ...cage.at }, coat: cage.coat, count: w.cages.filter((c) => !c.solid.on).length, of: w.cages.length });
     w.gainXp(25);
   }
@@ -157,10 +178,10 @@ export function breakVases(w: World, at: Vec, reach: number, angle: number | nul
 }
 
 export function stepShots(w: World): void {
-  const { hero } = w;
   for (const s of w.shots) {
     s.prev = { ...s.at };
     s.left -= DT;
+    const owner = w.heroes[s.owner] ?? w.hero;
     if (s.look === 'yarn') {
       if (!s.returning && s.left <= 0) {
         s.returning = true;
@@ -168,20 +189,26 @@ export function stepShots(w: World): void {
         s.left = 2;
       }
       if (s.returning) {
-        s.angle = angleTo(s.at, hero.at);
-        if (dist(s.at, hero.at) < 0.6) s.left = 0;
+        s.angle = angleTo(s.at, owner.at);
+        if (dist(s.at, owner.at) < 0.6) s.left = 0;
       }
     }
+    // Magic has a rough idea of who you meant.
+    if (s.look === 'magic') {
+      const prey = w.foes.filter((f) => f.hp > 0 && f.awake && !s.hit.has(f.id) && dist(f.at, s.at) < 4 && Math.abs(angleDelta(s.angle, angleTo(s.at, f.at))) < 0.9).sort((a, b) => dist(a.at, s.at) - dist(b.at, s.at))[0];
+      if (prey) s.angle += Math.max(-4 * DT, Math.min(4 * DT, angleDelta(s.angle, angleTo(s.at, prey.at))));
+    }
     s.at = along(s.at, s.angle, s.speed * DT);
-    if (s.mine) {
+    if (s.mine) as(w, owner, () => {
       breakVases(w, s.at, 0.25, null, 0);
       for (const f of w.foes) {
         if (f.hp <= 0 || s.hit.has(f.id) || dist(s.at, f.at) > s.r + f.r) continue;
         s.hit.add(f.id);
-        hurtFoe(w, f, s.returning ? s.damage * 0.4 : s.damage, s.angle, 3, false, s.rage);
-        if (s.look !== 'yarn') s.left = 0;
+        hurtFoe(w, f, s.returning ? s.damage * 0.4 : s.damage, s.angle, 3, s.look === 'magic' && s.pierce, s.rage);
+        if (s.look !== 'yarn' && !s.pierce) s.left = 0;
       }
-    } else if (dist(s.at, hero.at) < s.r + HERO.r && hurtHero(w, s.damage, s.prev, s.by)) s.left = 0;
+    });
+    else for (const h of w.heroes) if (s.left > 0 && dist(s.at, h.at) < s.r + HERO.r) as(w, h, () => { if (hurtHero(w, s.damage, s.prev, s.by)) s.left = 0; });
     if (s.look !== 'yarn' && s.left > 0 && hitsSolid(w.terrain, s.at, s.r * 0.6)) s.left = 0;
     if (s.left <= 0 && s.look !== 'yarn') w.events.push({ type: 'pop', at: { ...s.at }, look: s.look });
   }
@@ -201,7 +228,6 @@ function inside(z: Zone, at: Vec, r: number): boolean {
 }
 
 export function stepZones(w: World): void {
-  const { hero } = w;
   for (const z of w.zones) {
     if (z.warn > 0) {
       z.warn -= DT;
@@ -209,16 +235,16 @@ export function stepZones(w: World): void {
       w.events.push({ type: 'boom', at: { ...z.at }, look: z.look, r: z.r });
     }
     z.live += DT;
-    if (z.mine || z.both) {
+    if (z.mine || z.both) as(w, w.heroes[z.owner] ?? w.hero, () => {
       breakVases(w, z.at, z.shape === 'ring' ? ringEdge(z) : z.r, null, 0);
       for (const f of w.foes) {
         if (f.hp <= 0 || z.hit.has(f.id) || !inside(z, f.at, f.r + 0.3)) continue;
         z.hit.add(f.id);
-        hurtFoe(w, f, z.both ? z.damage * 2 : z.damage, angleTo(z.at, f.at), 12, true);
+        hurtFoe(w, f, z.both ? z.damage * 2 : z.damage, angleTo(z.at, f.at), z.look === 'quills' ? 2 : 12, z.look !== 'quills');
       }
-    }
+    });
     // Her stare stops at the first pillar.
-    if (!z.mine && !z.spent && inside(z, hero.at, HERO.r) && !(z.look === 'gaze' && solidBetween(w.terrain, z.at, hero.at)) && hurtHero(w, z.damage, z.at, z.by, z.both || z.look === 'fire')) z.spent = true;
+    if (!z.mine) for (const h of w.heroes) if (!z.spent.has(h.id) && inside(z, h.at, HERO.r) && !(z.look === 'gaze' && solidBetween(w.terrain, z.at, h.at))) as(w, h, () => { if (hurtHero(w, z.damage, z.at, z.by, z.both || z.look === 'fire')) z.spent.add(h.id); });
   }
   w.zones = w.zones.filter((z) => z.warn > 0 || z.live < z.liveFor);
 }

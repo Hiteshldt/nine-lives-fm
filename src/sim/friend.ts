@@ -2,6 +2,7 @@ import { along, angleTo, dist } from './geometry.ts';
 import { slide } from './terrain.ts';
 import { DT } from './tuning.ts';
 import type { Vec } from './types.ts';
+import { standing } from './hero.ts';
 import type { World } from './world.ts';
 
 /** Crumb, a mouse. Carries the spare sardines, and a small pair of cymbals. */
@@ -26,7 +27,7 @@ const REACH = 3.2;
  * very small and very quick, and he has thought about this.
  */
 export function stepFriend(w: World, f: Friend): void {
-  const { hero } = w;
+  const hero = w.heroes.find(standing) ?? w.hero;
   f.prev = { ...f.at };
   f.cool -= DT;
   f.clash = Math.max(0, f.clash - DT);

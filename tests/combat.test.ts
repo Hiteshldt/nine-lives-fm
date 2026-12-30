@@ -46,7 +46,7 @@ describe('hitting things', () => {
   });
 
   it('hits hardest on the third swipe', () => {
-    for (const { hits } of Object.values(WEAPONS)) if (hits[2] !== hits[0]) expect(hits[2] * (hits === WEAPONS.yarn.hits ? 3 : 1)).toBeGreaterThan(hits[0]);
+    for (const [id, { hits }] of Object.entries(WEAPONS)) expect(hits[2] * (['yarn', 'bow'].includes(id) ? 3 : 1), id).toBeGreaterThan(hits[0]);
     const w = ring('statue', 1.5);
     const stages: number[] = [];
     for (let t = 0; t < 1.2; t += DT) {
@@ -142,14 +142,14 @@ describe('the floor', () => {
     expect(burn(true)).toBeLessThan(burn(false) * 0.5);
   });
 
-  it('hides three golden sardines in every realm, and counts the ones you find', () => {
+  it('hides four golden sardines in every realm, and counts the ones you find', () => {
     for (const id of ORDER) {
       const w = createWorld(realmOf(id), { seed: 3 });
       w.foes = [];
-      expect(w.treats).toHaveLength(3);
+      expect(w.treats).toHaveLength(4);
       Object.assign(w.hero.at, w.treats[0]!.at);
       step(w, NO_INPUT);
-      expect(w.treats).toHaveLength(2);
+      expect(w.treats).toHaveLength(3);
       expect(w.hero.treats).toBe(1);
     }
   });
@@ -216,7 +216,7 @@ describe('being a cat', () => {
   it('is offered three different gifts, whatever he already has', () => {
     const w = ring();
     for (let i = 0; i < 20; i++) {
-      w.gifts = 1;
+      w.hero.gifts = 1;
       const gifts = offerGifts(w);
       expect(new Set(gifts).size).toBe(3);
       takeGift(w, gifts[0]!);

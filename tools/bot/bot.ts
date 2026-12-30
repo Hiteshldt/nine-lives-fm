@@ -1,8 +1,10 @@
 import { along, angleDelta, angleTo, dist } from '../../src/sim/geometry.ts';
 import { ringEdge, isBoss } from '../../src/sim/combat.ts';
 import { mulberry32, offerGifts, step, takeGift, type World } from '../../src/sim/world.ts';
+import type { Hero } from '../../src/sim/hero.ts';
 import { DT, HERO, WEAPONS } from '../../src/sim/tuning.ts';
 import { NO_INPUT, type InputFrame, type Vec } from '../../src/sim/types.ts';
+import { solidBetween } from '../../src/sim/terrain.ts';
 import { route } from './path.ts';
 
 /**
@@ -20,8 +22,11 @@ export class Bot {
   private dodged = new Set<number>();
   private stuckFor = 0;
 
-  constructor(w: World, skill: number, seed = 1) {
+  private readonly hero: Hero;
+
+  constructor(w: World, skill: number, seed = 1, id = 0) {
     this.w = w;
+    this.hero = w.heroes[id]!;
     this.skill = skill;
     this.roll = mulberry32(seed * 7919);
   }
@@ -30,9 +35,11 @@ export class Bot {
   private errand(): { at: Vec; use: boolean; smash?: boolean } | null {
     const { w } = this;
     const { realm } = w;
+    const friend = w.heroes.find((h) => h.down);
+    if (friend) return { at: friend.at, use: false };
     if (w.bossDown) return { at: realm.exit, use: true };
     for (const { room, at: middle } of realm.stops) {
-      const foe = w.foes.filter((f) => f.hp > 0 && f.room === room).sort((a, b) => dist(a.at, w.hero.at) - dist(b.at, w.hero.at))[0];
+      const foe = w.foes.filter((f) => f.hp > 0 && f.room === room).sort((a, b) => dist(a.at, this.hero.at) - dist(b.at, this.hero.at))[0];
       if (foe) return { at: foe.at, use: false };
       if (w.waiting.has(room)) return { at: middle, use: false };
       const chest = w.chests.find((c, i) => !c.open && realm.chests[i]!.room === room);
@@ -50,7 +57,7 @@ export class Bot {
   /** Something about to hurt, or null. */
   private danger(): { id: number; away: number } | null {
     const { w } = this;
-    const { at } = w.hero;
+    const { at } = this.hero;
     for (const z of w.zones) {
       if (z.mine || z.warn > 0.3) continue;
       const d = dist(z.at, at);
@@ -78,7 +85,7 @@ export class Bot {
 
   private walkTo(to: Vec, near: number): Partial<InputFrame> {
     const { w } = this;
-    const { hero } = w;
+    const { hero } = this;
     this.thinkIn -= DT;
     this.stuckFor = dist(hero.at, hero.prev) < 0.01 ? this.stuckFor + DT : 0;
     if (this.thinkIn <= 0 || !this.goal || dist(this.goal, to) > 1.5 || this.stuckFor > 0.4) {
@@ -94,8 +101,7 @@ export class Bot {
   }
 
   press(): InputFrame {
-    const { w } = this;
-    const { hero } = w;
+    const { w, hero } = this;
     const input: InputFrame = { ...NO_INPUT };
     this.dodge -= DT;
     const danger = this.danger();
@@ -111,9 +117,12 @@ export class Bot {
     const foe = w.foes.filter((f) => f.hp > 0 && f.awake).sort((a, b) => dist(a.at, hero.at) - dist(b.at, hero.at))[0];
     if (foe && dist(foe.at, hero.at) < 9) {
       const d = dist(foe.at, hero.at);
-      const reach = WEAPONS[hero.weapon].reach + foe.r - 0.25;
+      const reach = Math.min(6.5, WEAPONS[hero.weapon].reach) + foe.r - 0.25;
       const a = angleTo(hero.at, foe.at);
-      if (hero.fury >= HERO.fury.cost && d < 2.2 + foe.r && (isBoss(foe) || w.foes.filter((f) => f.awake && f.hp > 0 && dist(f.at, hero.at) < 3).length > 1)) return { ...input, power: true };
+      if (hero.fury >= HERO.fury.cost && d < ({ bow: 8, wand: 3.6 }[hero.weapon as 'bow'] ?? 2.2) + foe.r && (isBoss(foe) || w.foes.filter((f) => f.awake && f.hp > 0 && dist(f.at, hero.at) < 3).length > 1)) return { ...input, power: true };
+      // No good shooting at a wall.
+      if (hero.role !== 'sword' && solidBetween(w.terrain, hero.at, foe.at)) return { ...input, ...this.walkTo(foe.at, 1.6) };
+      if (hero.role !== 'sword' && d < 3 && w.tick % 30 < 22) return { ...input, x: -Math.cos(a) + Math.sin(a) * foe.side, y: -Math.sin(a) - Math.cos(a) * foe.side, attack: w.tick % 9 === 0, aim: a };
       if (d < reach) return { ...input, x: d < foe.r + 0.6 ? 0 : Math.cos(a) * 0.3, y: d < foe.r + 0.6 ? 0 : Math.sin(a) * 0.3, attack: w.tick % 9 === 0 };
       // Half-health and nobody near enough to hit: hang back from something mid-swing.
       if (foe.mode === 'windup' && d < 3 && this.roll() < this.skill * 0.4) return { ...input, x: -Math.cos(a), y: -Math.sin(a) };
@@ -132,13 +141,13 @@ export interface Run {
   finished: boolean;
 }
 
-/** Plays one realm from start to exit, or until time or lives run out. */
+/** Plays one realm from start to exit, or until time or lives run out. Everyone in the party gets a scripted player. */
 export function playRealm(w: World, skill: number, seed: number, maxSeconds = 900, watch?: (w: World) => void): Run {
-  const bot = new Bot(w, skill, seed);
+  const bots = w.heroes.map((h) => new Bot(w, skill, seed + h.id, h.id));
   while (w.phase !== 'done' && w.phase !== 'over' && w.tick < maxSeconds / DT) {
-    step(w, bot.press());
+    step(w, bots.map((b) => [b.press()]));
     watch?.(w);
-    while (w.gifts > 0) takeGift(w, offerGifts(w)[0]!);
+    for (const h of w.heroes) while (h.gifts > 0) takeGift(w, offerGifts(w, h)[0]!, h);
   }
   return { world: w, finished: w.phase === 'done' };
 }

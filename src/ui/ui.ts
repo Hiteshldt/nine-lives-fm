@@ -1,15 +1,18 @@
-import { BOONS, DIFFICULTY_NAMES, RELIC_NAMES, WEAPON_NAMES } from '../content/gear.ts';
+import { BOONS, DIFFICULTY_NAMES, RELIC_NAMES, ROLE_NAMES, WEAPON_NAMES } from '../content/gear.ts';
 import { REALM_NAMES, type Beat, type Speaker } from '../content/story.ts';
 import type { OmenKind, Verse } from '../shared/verse.ts';
 import { pocketOf, type Hero } from '../sim/hero.ts';
 import { HERO } from '../sim/tuning.ts';
-import type { BoonId, Coat, Difficulty, RealmId, RelicId, Vec, WeaponId } from '../sim/types.ts';
+import { CODE, tidyCode } from '../net/rooms.ts';
+import { ROLES } from '../sim/tuning.ts';
+import type { BoonId, Coat, Difficulty, RealmId, RelicId, Role, Vec, WeaponId } from '../sim/types.ts';
 import type { Foe, World } from '../sim/world.ts';
 import { button, clockText, el, setText } from './dom.ts';
 import { icon, type IconName } from './icons.ts';
 import { TitleScene } from './titleScene.ts';
 
 const DIFFICULTIES: Difficulty[] = ['house', 'alley', 'lion'];
+const ROLE_LIST: Role[] = ['sword', 'bow', 'mage'];
 const OMEN_ICONS: Record<OmenKind, IconName> = { crowd: 'crowd', fog: 'fog', grudges: 'fist', feast: 'fish', sunny: 'book' };
 
 export interface Totals {
@@ -25,8 +28,23 @@ export interface Totals {
 const SPOTS: Record<RealmId, [number, number]> = { ruins: [66, 222], garden: [190, 198], below: [300, 246], forge: [362, 180], above: [318, 45] };
 const ROAD: RealmId[] = ['ruins', 'garden', 'below', 'forge', 'above'];
 const MAP = { w: 480, h: 270 };
+/** The same colours as the arrows over their heads. */
+const PLAYER_COLORS = ['#ff6a5a', '#7fe05a', '#c08aff'];
 
 type Place = (who: Speaker) => Vec;
+
+export interface LobbyView {
+  /** The word that lets friends in, once there is one. */
+  code: string | null;
+  /** Who's in each of the three seats. */
+  seats: (Role | null)[];
+  /** Which one is you. Nobody yet, if you're still knocking. */
+  me: number;
+  onRole: (role: Role) => void;
+  /** Only the host can start. */
+  onStart: (() => void) | null;
+  onLeave: () => void;
+}
 
 /** Everything drawn with HTML: bars, bubbles and menus. It shows what it's told and reports button presses. */
 export class Ui {
@@ -50,6 +68,7 @@ export class Ui {
   private readonly lives = el('div', 'lives');
   private readonly treats = el('div', 'treats');
   private readonly kittens = el('div', 'treats kittens');
+  private readonly mates = el('div', 'mates');
   private readonly weapon = el('div', 'weapon');
   private readonly bossBar = el('div', 'boss');
   private readonly bossFill = el('i', 'fill');
@@ -79,7 +98,7 @@ export class Ui {
     this.bossBar.append(el('div', 'bar', this.bossFill));
     root.append(
       el('div', 'hud',
-        el('div', 'vitals', el('div', 'badge', this.level, el('div', 'bar xp', this.xp)), el('div', 'bars', this.hpBar, this.rageBar, el('div', 'pockets', this.tin, this.lives), el('div', 'pockets', this.kittens, this.treats))),
+        el('div', 'vitals', el('div', 'badge', this.level, el('div', 'bar xp', this.xp)), el('div', 'bars', this.hpBar, this.rageBar, el('div', 'pockets', this.tin, this.lives), el('div', 'pockets', this.kittens, this.treats), this.mates)),
         this.bossBar, this.weapon,
       ),
       el('div', 'tools', this.muteButton, pause),
@@ -202,6 +221,7 @@ export class Ui {
     setText(this.level, String(hero.level));
     this.root.classList.toggle('low', hero.hp > 0 && hero.hp < hero.maxHp * 0.3);
     this.pockets(hero, w);
+    this.friends(w);
     this.bossBar.hidden = !boss;
     if (boss) {
       this.bossFill.style.width = `${Math.max(0, (100 * boss.hp) / boss.maxHp)}%`;
@@ -211,12 +231,12 @@ export class Ui {
         this.bossBar.replaceChildren(this.picture(`talk_${boss.kind}`), el('div', 'bar', this.bossFill));
       }
     }
-    this.prompt.hidden = !w.prompt || !promptAt;
-    if (!w.prompt || !promptAt) return;
-    const key = `${this.touch}${w.prompt.do}`;
+    this.prompt.hidden = !hero.prompt || !promptAt;
+    if (!hero.prompt || !promptAt) return;
+    const key = `${this.touch}${hero.prompt.do}`;
     if (this.prompt.dataset['key'] !== key) {
       this.prompt.dataset['key'] = key;
-      this.prompt.setAttribute('aria-label', { open: 'Open', talk: 'Talk', scratch: 'Scratch', leave: 'Onwards' }[w.prompt.do]);
+      this.prompt.setAttribute('aria-label', { open: 'Open', talk: 'Talk', scratch: 'Scratch', leave: 'Onwards' }[hero.prompt.do]);
       this.prompt.replaceChildren(this.touch ? icon('claw') : el('kbd', '', 'E'));
     }
     this.prompt.style.transform = `translate(${Math.round(promptAt.x)}px, ${Math.round(promptAt.y)}px) translate(-50%, -100%)`;
@@ -237,6 +257,40 @@ export class Ui {
     this.kittens.replaceChildren(...w.cages.map((c) => { const image = this.picture(`kit_${c.coat}`); image.classList.toggle('gone', c.solid.on); return image; }));
     this.kittens.setAttribute('aria-label', `${w.cages.filter((c) => !c.solid.on).length} of ${w.cages.length} kittens`);
     this.weapon.replaceChildren(...hero.weapons.map((id) => { const image = this.picture(`w_${id}`); image.classList.toggle('held', id === hero.weapon); image.alt = WEAPON_NAMES[id]; return image; }), hero.weapons.length > 1 ? el('kbd', '', 'Q') : '');
+  }
+
+  /** How everybody else is getting on. */
+  private friends(w: World): void {
+    const others = w.heroes.filter((h) => h.id !== w.me && !h.gone);
+    if (this.mates.childElementCount !== others.length) {
+      this.mates.replaceChildren(...others.map((h) => { const node = el('div', 'mate', this.sprite(h.role), el('div', 'bar', el('i', 'fill'))); node.style.setProperty('--mine', PLAYER_COLORS[h.id]!); return node; }));
+    }
+    others.forEach((h, i) => {
+      const node = this.mates.children[i] as HTMLElement;
+      node.classList.toggle('floored', h.down);
+      (node.querySelector('.fill') as HTMLElement).style.width = `${Math.max(0, (100 * h.hp) / h.maxHp)}%`;
+    });
+  }
+
+  /** One of the three cats, breathing. */
+  private sprite(role: Role): HTMLElement {
+    const node = el('div', 'cat');
+    node.style.backgroundImage = `url('/art/idle_${role}.png')`;
+    return node;
+  }
+
+  /** Something everyone should know, briefly. */
+  notice(text: string): void {
+    const node = el('p', 'notice', text);
+    node.setAttribute('role', 'status');
+    this.root.append(node);
+    setTimeout(() => node.remove(), 4000);
+  }
+
+  /** Waiting for a friend to make up his mind. */
+  wait(): void {
+    this.open('wait', el('div', 'waiting', el('div', 'tuna-face asleep'), el('div', 'dots', el('i'), el('i'), el('i'))));
+    this.layer.setAttribute('aria-label', 'Waiting for the others');
   }
 
   private picture(name: string): HTMLImageElement {
@@ -288,26 +342,81 @@ export class Ui {
 
   // ---- menus
 
-  showTitle(o: { difficulty: Difficulty; canContinue: number | null; onStart: (d: Difficulty) => void; onContinue: () => void }): void {
+  /** Three cats to choose from. Used on the front page and in the lobby. */
+  private cats(chosen: Role, onRole: (role: Role) => void): HTMLElement {
+    const cards = ROLE_LIST.map((role) => {
+      const b = button(`cat-card ${role}`, '', () => choose(role));
+      b.append(this.sprite(role), this.picture(`w_${ROLES[role].weapon}`), el('b', '', ROLE_NAMES[role]));
+      b.setAttribute('role', 'radio');
+      return b;
+    });
+    const mark = (role: Role): void => cards.forEach((b, i) => { b.classList.toggle('on', ROLE_LIST[i] === role); b.setAttribute('aria-checked', String(ROLE_LIST[i] === role)); });
+    const choose = (role: Role): void => {
+      mark(role);
+      this.title.wear(role);
+      this.onTick();
+      onRole(role);
+    };
+    mark(chosen);
+    const group = el('div', 'cats', ...cards);
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-label', 'Your cat');
+    return group;
+  }
+
+  showTitle(o: { role: Role; difficulty: Difficulty; canContinue: boolean; invited: string | null; onRole: (r: Role) => void; onStart: (d: Difficulty) => void; onContinue: () => void; onHost: (d: Difficulty) => void; onJoin: (code: string) => void }): void {
     let chosen = o.difficulty;
     const picks = DIFFICULTIES.map((d, i) => {
-      const b = button('pick', '', () => choose(d));
-      b.append(el('span', 'claws', ...Array.from({ length: i + 1 }, () => icon('claw'))), DIFFICULTY_NAMES[d]);
+      const b = button('pick', '', () => { choose(d); this.onTick(); });
+      b.append(el('span', 'claws', ...Array.from({ length: 3 }, (_, k) => { const claw = icon('claw'); claw.classList.toggle('off', k > i); return claw; })), DIFFICULTY_NAMES[d]);
       b.setAttribute('role', 'radio');
       return b;
     });
     const choose = (d: Difficulty): void => {
       chosen = d;
       picks.forEach((b, i) => { b.classList.toggle('on', DIFFICULTIES[i] === d); b.setAttribute('aria-checked', String(DIFFICULTIES[i] === d)); });
-      this.onTick();
     };
-    const group = el('div', 'picks', ...picks);
-    group.setAttribute('role', 'radiogroup');
-    group.setAttribute('aria-label', 'Difficulty');
+    const levels = el('div', 'picks', ...picks);
+    levels.setAttribute('role', 'radiogroup');
+    levels.setAttribute('aria-label', 'Difficulty');
     const start = button('big', 'Play', () => o.onStart(chosen));
-    const menu = el('main', 'menu', el('h1', 'unseen', 'Wrath of Tuna: an epic about a nap'), group, el('div', 'actions', start, o.canContinue !== null && button('big quiet', 'Continue', o.onContinue)));
-    this.open('title', el('div', 'title', this.title.canvas, menu), start);
+    const together = button('big quiet', '', () => { swap(true); if (!this.touch) code.focus(); });
+    together.append(icon('crowd'), 'Together');
+    const code = el('input', 'code');
+    Object.assign(code, { maxLength: 4, placeholder: 'CODE', autocomplete: 'off', spellcheck: false, value: tidyCode(o.invited ?? '') });
+    code.setAttribute('aria-label', 'Room code');
+    const join = button('big', 'Join', () => o.onJoin(code.value));
+    const ready = (): void => { code.value = tidyCode(code.value); join.disabled = !CODE.test(code.value); };
+    code.addEventListener('input', ready);
+    code.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && !join.disabled) join.click(); });
+    ready();
+    const friends = el('div', 'friends', button('big', 'New room', () => o.onHost(chosen)), code, join, button('plain', 'Back', () => swap(false)));
+    const alone = el('div', 'actions', start, together, o.canContinue && button('big quiet', 'Continue', o.onContinue));
+    const swap = (company: boolean): void => { friends.hidden = !company; alone.hidden = company; };
+    swap(CODE.test(code.value));
+    const menu = el('main', 'menu', el('h1', 'unseen', 'Wrath of Tuna: an epic about a nap'), el('div', 'choices', this.cats(o.role, o.onRole), levels), alone, friends);
+    this.open('title', el('div', 'title', this.title.canvas, menu), friends.hidden ? start : join);
     choose(chosen);
+    this.title.wear(o.role, true);
+    this.title.start();
+  }
+
+  /** Where friends gather. The word at the top is the whole invitation. */
+  showLobby(v: LobbyView): void {
+    const mine = v.me >= 0 ? v.seats[v.me] ?? null : null;
+    const seats = v.seats.map((role, i) => {
+      const node = el('div', `seat${role ? '' : ' empty'}${i === v.me ? ' you' : ''}`, this.sprite(role ?? ROLE_LIST[i]!));
+      node.style.setProperty('--mine', PLAYER_COLORS[i]!);
+      node.setAttribute('aria-label', role ? `${ROLE_NAMES[role]}${i === v.me ? ', you' : ''}` : 'Empty seat');
+      return node;
+    });
+    const copy = v.code && v.onStart ? button('big quiet', 'Copy link', () => {
+      navigator.clipboard.writeText(`${location.origin}/?room=${v.code}`).then(() => { copy!.textContent = 'Copied'; }, () => { copy!.textContent = `/?room=${v.code}`; });
+    }) : null;
+    const start = v.onStart ? button('big', 'Start', v.onStart) : null;
+    const menu = el('main', 'menu lobby', el('h1', 'unseen', 'Room'), el('div', 'gather', v.code ? el('p', 'word', v.code) : el('div', 'dots', el('i'), el('i'), el('i')), el('div', 'seats', ...seats)), mine !== null && this.cats(mine, v.onRole), el('div', 'actions', start, copy, button('plain', 'Leave', v.onLeave)));
+    this.open('title', el('div', 'title', this.title.canvas, menu), start ?? undefined);
+    if (mine) this.title.wear(mine, true);
     this.title.start();
   }
 
@@ -339,12 +448,13 @@ export class Ui {
   }
 
   /** The mountain, with a very small cat walking up it. */
-  private map(from: RealmId): HTMLElement {
+  private map(from: RealmId, role: Role): HTMLElement {
     const [a, b] = [SPOTS[from], SPOTS[ROAD[ROAD.indexOf(from) + 1]!]];
     const steps = 15, bow = Math.abs(b[0] - a[0]) * 0.16;
     const way = Array.from({ length: steps + 1 }, (_, i): [number, number] => { const t = i / steps; return [a[0] + (b[0] - a[0]) * t + Math.sin(t * Math.PI) * (b[1] < a[1] - 60 ? 52 : 0), a[1] + (b[1] - a[1]) * t - Math.sin(t * Math.PI) * bow]; });
     const at = ([x, y]: [number, number]): Record<'left' | 'top', string> => ({ left: `${(100 * x) / MAP.w}%`, top: `${(100 * y) / MAP.h}%` });
     const cat = el('div', 'walker');
+    cat.style.backgroundImage = `url('/art/walk_${role}.png')`;
     const board = el('div', 'map', ...way.map((p, i) => { const dot = el('i', 'step'); Object.assign(dot.style, at(p), { animationDelay: `${0.5 + i * 0.2}s` }); return dot; }), cat);
     cat.style.setProperty('--way', b[0] < a[0] ? '-1' : '1');
     Object.assign(cat.style, at(b));
@@ -355,10 +465,11 @@ export class Ui {
     return board;
   }
 
-  showVerse(v: Verse, totals: Totals, from: RealmId, onNext: () => void): void {
-    const go = button('big', 'Onwards', onNext);
+  /** Guests get dots instead of a button. The host turns the page for everyone. */
+  showVerse(v: Verse, totals: Totals, from: RealmId, onNext: (() => void) | null): void {
+    const go = onNext ? button('big', 'Onwards', onNext) : el('div', 'dots', el('i'), el('i'), el('i'));
     const omens = v.omens.map((o) => el('div', 'omen', icon(OMEN_ICONS[o.kind]), o.line));
-    this.open('verse', el('div', 'travel', this.map(from), el('div', 'tale', el('h2', '', v.title), el('p', 'lines', v.verse), this.facts(totals, 3), el('div', 'omens', ...omens), go)), go);
+    this.open('verse', el('div', 'travel', this.map(from, this.title.role), el('div', 'tale', el('h2', '', v.title), el('p', 'lines', v.verse), this.facts(totals, 4), el('div', 'omens', ...omens), go)), go);
   }
 
   private facts(t: Totals, each: number): HTMLElement {
@@ -366,13 +477,13 @@ export class Ui {
     return el('div', 'facts', fact(icon('clock'), 'Time', clockText(t.seconds)), fact(icon('skull'), 'Felled', String(t.felled)), fact(icon('paw'), 'Lives lost', String(t.deaths)), fact(this.picture('vase_0'), 'Vases', String(t.vases)), fact(this.picture('kit_ginger'), 'Kittens', `${t.kittens}/${each}`), fact(this.picture('treat'), 'Golden sardines', `${t.treats}/${each}`));
   }
 
-  showOver(onRetry: () => void, onQuit: () => void): void {
-    const go = button('big', 'Again', onRetry);
+  showOver(onRetry: (() => void) | null, onQuit: () => void): void {
+    const go = onRetry ? button('big', 'Again', onRetry) : el('div', 'dots', el('i'), el('i'), el('i'));
     this.open('over', el('div', 'verse', el('div', 'tuna-face asleep'), el('div', 'nine', ...Array.from({ length: 9 }, () => icon('paw'))), el('div', 'actions', go, button('plain', 'Quit', onQuit))), go);
   }
 
   showEnding(v: Verse, totals: Totals, freed: Coat[], onHome: () => void): void {
     const go = button('big', 'Again', onHome);
-    this.open('ending', el('div', 'verse', el('div', 'tuna-face asleep'), el('div', 'litter', ...freed.map((c) => this.picture(`kit_${c}`))), el('h2', '', 'The end.'), el('p', 'lines', v.verse), this.facts(totals, 15), go), go);
+    this.open('ending', el('div', 'verse', el('div', 'tuna-face asleep'), el('div', 'litter', ...freed.map((c) => this.picture(`kit_${c}`))), el('h2', '', 'The end.'), el('p', 'lines', v.verse), this.facts(totals, 20), go), go);
   }
 }

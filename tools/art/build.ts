@@ -11,7 +11,7 @@ import { pack } from './pack.ts';
 import { Pixels, toPng } from './pixels.ts';
 import { scenerySprites } from './scenery.ts';
 import { cliff, cover, lettering, vista } from './title.ts';
-import { body, chorus, hero, ribbon, tail } from './tuna.ts';
+import { body, chorus, dye, hero, ribbon, tail } from './tuna.ts';
 
 const OUT = new URL('../../public/art/', import.meta.url);
 const DOCS = new URL('../../docs/', import.meta.url);
@@ -60,16 +60,21 @@ const loop = (n: number, draw: (t: number) => Pixels): Pixels => strip(Array.fro
 save('vista.png', vista());
 save('cliff.png', cliff());
 save('letters.png', lettering());
-save('body.png', body());
-save('face.png', strip([hero(false), hero(true)]));
-save('tail.png', loop(12, tail));
-save('scarf.png', loop(12, ribbon));
-save('tuna_walk.png', strip(Array.from({ length: 8 }, (_, i) => cat[`cat_walk_side_${i}`]!)));
+for (const [role, who] of [['sword', 'cat'], ['bow', 'bow'], ['mage', 'mage']] as const) {
+  save(`body_${role}.png`, dye(body(), role));
+  save(`face_${role}.png`, strip([hero(false, role), hero(true, role)]));
+  save(`tail_${role}.png`, loop(12, (t) => dye(tail(t), role)));
+  save(`scarf_${role}.png`, loop(12, (t) => dye(ribbon(t), role)));
+  save(`walk_${role}.png`, strip(Array.from({ length: 8 }, (_, i) => cat[`${who}_walk_side_${i}`]!)));
+  save(`idle_${role}.png`, strip(Array.from({ length: 8 }, (_, i) => cat[`${who}_idle_down_${i}`]!)));
+}
+save('crumb.png', people['crumb_idle_0']!);
+save('ship.png', scenery['far_ship']!);
 for (const coat of ['ginger', 'black', 'grey', 'cream', 'brown']) save(`kit_${coat}.png`, people[`kit_${coat}_sit_0`]!);
 save('talk_chorus.png', chorus());
 for (const name of ['phyllis', 'sharon', 'doorman']) save(`talk_${name}.png`, people[`${name}_0`]!);
 for (const name of ['terry', 'maureen', 'gravy', 'colin', 'bronton', 'duchess']) save(`talk_${name}.png`, (foes[`${name}_move_0`] ?? people[`${name}_move_0`])!);
-for (const name of ['w_opener', 'w_herring', 'w_pan', 'w_yarn', 'w_fork', 'r_sandals', 'r_comb', 'r_cape', 'r_mitt', 'r_helmet', 'r_bell', 'sardine', 'treat', 'heart', 'vase_0']) save(`${name}.png`, scenery[name]!);
+for (const name of ['w_opener', 'w_herring', 'w_pan', 'w_yarn', 'w_fork', 'w_bow', 'w_wand', 'r_sandals', 'r_comb', 'r_cape', 'r_mitt', 'r_helmet', 'r_bell', 'sardine', 'treat', 'heart', 'vase_0']) save(`${name}.png`, scenery[name]!);
 
 save('../icon.png', new Pixels(40, 40).rect(1, 0, 38, 40, '#e8483f').rect(0, 1, 40, 38, '#e8483f').rect(1, 1, 38, 2, '#ff9a78').blit(cat['cat_idle_down_0']!, 2, 5));
 const poster = cover();

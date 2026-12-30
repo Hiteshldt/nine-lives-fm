@@ -3,17 +3,19 @@ import { isBoss, ringEdge, type Zone } from '../sim/combat.ts';
 import { dist, lerp } from '../sim/geometry.ts';
 import { hitsSolid } from '../sim/terrain.ts';
 import type { ShotLook, Vec, ZoneLook } from '../sim/types.ts';
+import { PARTY } from '../sim/tuning.ts';
 import type { World } from '../sim/world.ts';
+import type { HeroView } from './actors.ts';
 import { DEPTH, PX } from './art.ts';
 import type { Fx } from './fx.ts';
 
-const ZONE: Record<ZoneLook, number> = { slam: 0xff5a3c, bolt: 0xffe45c, fire: 0xff8a3c, rock: 0xd99a6a, ring: 0xff7a5a, charge: 0xff5a3c, spikes: 0xff5a3c, thorn: 0xff4a8a, geyser: 0xff8a3c, gaze: 0xfff07a };
-export const SHOT_GLOW: Record<ShotLook, number> = { soul: 0x8affe8, arrow: 0xffc0d0, fire: 0xffb06a, spark: 0xcfe0ff, yarn: 0xffb0a0, shard: 0xffffff, venom: 0xb8ff6a, coal: 0xffa05a, letter: 0xd8c0ff };
+const ZONE: Record<ZoneLook, number> = { slam: 0xff5a3c, bolt: 0xffe45c, fire: 0xff8a3c, rock: 0xd99a6a, ring: 0xff7a5a, charge: 0xff5a3c, spikes: 0xff5a3c, thorn: 0xff4a8a, geyser: 0xff8a3c, gaze: 0xfff07a, quills: 0xb8f07a, magic: 0xc88aff };
+export const SHOT_GLOW: Record<ShotLook, number> = { soul: 0x8affe8, arrow: 0xffc0d0, fire: 0xffb06a, spark: 0xcfe0ff, yarn: 0xffb0a0, shard: 0xffffff, venom: 0xb8ff6a, coal: 0xffa05a, letter: 0xd8c0ff, quill: 0xd8ff9a, magic: 0xd89aff };
 
 /** Everything drawn on the floor to say "move". Warnings fill up, then go off. */
 export function drawZones(fx: Fx, w: World, hero: Vec, time: number): void {
   for (const z of w.zones) {
-    const color = z.mine ? (z.look === 'bolt' ? 0xffe45c : z.look === 'fire' ? 0xff8a3c : 0x8fd8ff) : ZONE[z.look];
+    const color = z.mine ? (z.look === 'bolt' ? 0xffe45c : z.look === 'fire' ? 0xff8a3c : z.look === 'quills' || z.look === 'magic' ? ZONE[z.look] : 0x8fd8ff) : ZONE[z.look];
     const warning = z.warn > 0;
     const near = warning ? 1 - z.warn / z.warnFor : 1;
     const pulse = 0.5 + 0.5 * Math.sin(time * 22);
@@ -117,5 +119,30 @@ export function drawChampions(fx: Fx, w: World, time: number): void {
     if (!f.champion || f.hp <= 0) continue;
     fx.disc(f.at, f.r * 1.5, 0xffb43c, 0.13 + 0.05 * Math.sin(time * 4));
     fx.hoop(fx.floor, f.at, f.r * 1.55 + Math.sin(time * 3) * 0.08, 0xffd76a, 0.85, 2, 6);
+  }
+}
+
+/** One colour each, the same on everybody's screen. */
+export const PLAYER_COLORS = [0xff6a5a, 0x7fe05a, 0xc08aff];
+
+/** A bobbing arrow over each friend, one at the edge of the picture for anybody out of it, and a ring round anyone who needs a paw up. */
+export function drawFriends(fx: Fx, w: World, cats: HeroView[], time: number, view: { x: number; y: number; w: number; h: number }): void {
+  if (w.heroes.length < 2) return;
+  for (const h of w.heroes) {
+    if (h.gone) continue;
+    const { x, y } = cats[h.id]!.at, color = PLAYER_COLORS[h.id]!;
+    if (h.down) {
+      const done = h.up / PARTY.revive;
+      fx.hoop(fx.floor, { x: x / PX, y: y / PX }, 1.1, 0xffffff, 0.35 + 0.25 * Math.sin(time * 6), 2, 5);
+      for (let k = 0; k < 40 * done; k++) { const a = (k / 40) * Math.PI * 2 - Math.PI / 2; fx.pen.fillStyle(color, 1).fillRect(Math.round(x + Math.cos(a) * 18) - 1, Math.round(y - 6 + Math.sin(a) * 18) - 1, 3, 3); }
+      if (Math.sin(time * 5) > 0) fx.pen.fillStyle(0x140f28, 1).fillRect(x - 5, y - 40, 11, 15).fillStyle(color, 1).fillRect(x - 1, y - 38, 3, 7).fillRect(x - 1, y - 29, 3, 2);
+    }
+    if (h.id === w.me) continue;
+    const [left, right, top, bottom] = [view.x + 12, view.x + view.w - 12, view.y + 40, view.y + view.h - 12];
+    const away = x < left - 8 || x > right + 8 || y < top - 20 || y > bottom + 24;
+    const [px, py] = away ? [Math.min(right, Math.max(left, x)), Math.min(bottom, Math.max(top, y - 10))] : [x, y - 34 + Math.sin(time * 4 + h.id) * 1.5];
+    const a = away ? Math.atan2(y - py, x - px) : Math.PI / 2;
+    const [ux, uy, s] = [Math.cos(a), Math.sin(a), away ? 1.5 : 1];
+    for (const [grow, c] of [[2, 0x140f28], [0, color]] as const) fx.pen.fillStyle(c, 1).fillPoints([new Phaser.Math.Vector2(px + ux * (5 * s + grow), py + uy * (5 * s + grow)), new Phaser.Math.Vector2(px - ux * (3 * s + grow) - uy * (5 * s + grow), py - uy * (3 * s + grow) + ux * (5 * s + grow)), new Phaser.Math.Vector2(px - ux * (3 * s + grow) + uy * (5 * s + grow), py - uy * (3 * s + grow) - ux * (5 * s + grow))], true);
   }
 }

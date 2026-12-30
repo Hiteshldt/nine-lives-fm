@@ -120,6 +120,8 @@ export class Lens {
   private punch = 0;
   private split = 0;
   private hole: { x: number; y: number; r: number; to: number; speed: number; done: () => void } | null = null;
+  /** True while something is happening to somebody else. */
+  elsewhere = false;
   /** 1 is a normal picture. Falls towards grey when he dies. */
   color = 1;
   /** 2 is everything, 1 drops the bloom, 0 drops the lot. */
@@ -141,6 +143,7 @@ export class Lens {
 
   /** A quick lurch towards the action. */
   kick(amount: number, split = amount * 6): void {
+    if (this.elsewhere) return;
     this.punch = Math.max(this.punch, amount);
     this.split = Math.max(this.split, split);
   }

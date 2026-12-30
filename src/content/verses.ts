@@ -34,6 +34,6 @@ function confession(d: Deeds): string {
 
 /** Written by hand, for when there is no AI to ask. The facts come from the deeds, so it's still about what you did. */
 export function writtenVerse(d: Deeds): Verse {
-  const first = `He felled ${count(totalFelled(d), 'enemy', 'enemies')}, mostly with ${{ opener: 'a letter opener', herring: 'a fish', pan: 'a frying pan', yarn: 'some wool', fork: 'a toasting fork' }[favourite(d)]}.`;
+  const first = `He felled ${count(totalFelled(d), 'enemy', 'enemies')}, mostly with ${{ opener: 'a letter opener', herring: 'a fish', pan: 'a frying pan', yarn: 'some wool', fork: 'a toasting fork', bow: 'rubber bands', wand: 'a feather on a stick' }[favourite(d)]}.`;
   return { title: TITLES[d.realm], verse: `${first} ${confession(d)}`, omens: omensFor(d).map((kind) => ({ kind, line: OMENS[kind] })) };
 }

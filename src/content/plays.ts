@@ -68,7 +68,7 @@ export const PLAYS: Record<string, Play> = {
     d.show('ring', crumb.at, { life: 0.35, scale: 1, tint: 0xffe08a, lift: 10 });
     d.hearts(crumb.at);
     await d.wait(1);
-    world.hero.friend = true;
+    for (const h of world.heroes) h.friend = true;
     world.friend = { ...newFriend(crumb.at), at: { ...crumb.at }, prev: { ...crumb.at }, heading: Math.PI };
     d.drop(crumb);
   },
@@ -139,7 +139,7 @@ export const PLAYS: Record<string, Play> = {
     }
     d.hearts({ x: him.at.x, y: him.at.y - 2 }, 9);
     await d.say(him, 'Ahhhh.', true);
-    world.hero.hp = world.hero.maxHp;
+    for (const h of world.heroes) h.hp = h.maxHp;
     d.fish({ x: him.at.x, y: him.at.y + 1.6 }, 2);
   },
 

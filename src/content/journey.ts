@@ -192,6 +192,8 @@ export function lay(j: Journey): RealmDef {
     for (let tries = 0, made = 0; made < count && tries < count * 30; tries++) {
       const p = where();
       const q = { x: Math.round(p.x * 4) / 4, y: Math.round(p.y * 4) / 4 };
+      // A maze has few enough doors without bushes in them.
+      if (j.places.some((m, i) => m.maze && Math.abs(q.x - middles[i]!.x) < m.maze[1] * 2 + 1 && Math.abs(q.y - middles[i]!.y) < m.maze[2] * 2 + 1)) continue;
       const g = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => at(q.x + dx!, q.y + dy!));
       if (g.some((k) => k === Ground.none || k === Ground.path || k === Ground.bridge) || !free(q, gap)) continue;
       const kind = kinds[made % kinds.length]!;

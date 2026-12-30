@@ -1,4 +1,4 @@
-import type { BossKind, Difficulty, FoeKind, PropKind, Trap, WeaponId } from './types.ts';
+import type { BossKind, Difficulty, FoeKind, PropKind, RealmId, Role, Trap, WeaponId } from './types.ts';
 
 // Every balance number lives here, so a balance pass means editing one file.
 
@@ -23,8 +23,32 @@ export const HERO = {
   treatHp: 5,
 };
 
+/** The three kinds of cat. The ones who fight from a distance are easier to knock over. */
+export const ROLES: Record<Role, { weapon: WeaponId; hp: number; speed: number; rage: number }> = {
+  sword: { weapon: 'opener', hp: 0, speed: 1, rage: 1 },
+  bow: { weapon: 'bow', hp: -10, speed: 1.05, rage: 1 },
+  mage: { weapon: 'wand', hp: -20, speed: 1, rage: 1.3 },
+};
+/** What a found weapon is worth to a cat who already has a favourite. */
+export const SPARE_ARM = 0.12;
+
+/** Playing together. Everything gets tougher for each extra cat, or it'd be over in no time. */
+export const PARTY = {
+  most: 3,
+  foeHp: 0.55,
+  bossHp: 1.05,
+  damage: 0.28,
+  /** Extra monsters in each crowd, and extra ones allowed to attack at once. */
+  crowd: 0.5,
+  attackers: 2,
+  /** How long it takes to help somebody up, in seconds. */
+  revive: 2.2,
+  /** Monsters who only turn up for a party. */
+  guests: { ruins: ['cherub', 'hedge'], garden: ['bones', 'ember'], below: ['harpy', 'book'], forge: ['shade', 'cherub'], above: ['ember', 'shade'] } as Record<RealmId, FoeKind[]>,
+};
+
 /** Each realm is a bit tougher than the last, because by then so is he. */
-export const CHAPTER = { hp: (n: number): number => 1 + 0.26 * (n - 1), damage: (n: number): number => 1 + 0.09 * (n - 1) };
+export const CHAPTER = { hp: (n: number): number => 1 + 0.3 * (n - 1), damage: (n: number): number => 1 + 0.09 * (n - 1) };
 
 export interface WeaponStats {
   /** Damage for each hit of the three-hit combo. */
@@ -44,6 +68,8 @@ export const WEAPONS: Record<WeaponId, WeaponStats> = {
   pan: { hits: [17, 17, 32], reach: 1.95, arc: 1.3, windup: 0.11, recover: 0.22, push: 15, lunge: 4 },
   yarn: { hits: [11, 11, 10], reach: 5.6, arc: 0, windup: 0.07, recover: 0.24, push: 3, lunge: 0 },
   fork: { hits: [15, 15, 27], reach: 2.8, arc: 0.42, windup: 0.09, recover: 0.2, push: 6, lunge: 6 },
+  bow: { hits: [13, 13, 12], reach: 9, arc: 0, windup: 0.09, recover: 0.2, push: 4, lunge: -2 },
+  wand: { hits: [14, 14, 25], reach: 7, arc: 0, windup: 0.11, recover: 0.27, push: 5, lunge: -1 },
 };
 
 export interface FoeStats {
@@ -82,11 +108,11 @@ export const FOES: Record<FoeKind, FoeStats> = {
 
 export const BOSSES: Record<BossKind, { hp: number; r: number; speed: number; xp: number }> = {
   terry: { hp: 2100, r: 0.95, speed: 2.4, xp: 60 },
-  maureen: { hp: 3200, r: 0.9, speed: 2, xp: 70 },
-  gravy: { hp: 4200, r: 1.15, speed: 2.8, xp: 80 },
-  colin: { hp: 5200, r: 1.25, speed: 1.7, xp: 90 },
-  duchess: { hp: 1100, r: 0.5, speed: 4.2, xp: 45 },
-  bronton: { hp: 6200, r: 1.2, speed: 1.6, xp: 100 },
+  maureen: { hp: 4200, r: 0.9, speed: 2, xp: 70 },
+  gravy: { hp: 6000, r: 1.15, speed: 2.8, xp: 80 },
+  colin: { hp: 7600, r: 1.25, speed: 1.7, xp: 90 },
+  duchess: { hp: 1400, r: 0.5, speed: 4.2, xp: 45 },
+  bronton: { hp: 9200, r: 1.2, speed: 1.6, xp: 100 },
 };
 
 export interface DifficultyStats {

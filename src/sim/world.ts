@@ -1,11 +1,11 @@
 import { angleTo, dist, lerp } from './geometry.ts';
 import { stepBoss } from './bosses.ts';
-import { isBoss, stepShots, stepZones, zone, type Shot, type Zone } from './combat.ts';
+import { as, isBoss, stepShots, stepZones, zone, type Shot, type Zone } from './combat.ts';
 import { newDeeds, type Deeds } from './deeds.ts';
 import { spreadOut, stepFoe } from './foes.ts';
-import { maxHpOf, newHero, newSave, pocketOf, stepHero, type Hero, type HeroSave } from './hero.ts';
+import { maxHpOf, newHero, newSave, pocketOf, standing, stepHero, type Hero, type HeroSave } from './hero.ts';
 import { addSolid, newTerrain, slide, type Solid, type Terrain } from './terrain.ts';
-import { BOSSES, CHAMPION, CHAPTER, DIFFICULTY, DT, FOES, HERO, PROP_R, TRAPS, WIDE } from './tuning.ts';
+import { BOSSES, CHAMPION, CHAPTER, DIFFICULTY, DT, FOES, HERO, PARTY, PROP_R, TRAPS, WIDE } from './tuning.ts';
 import { newFriend, stepFriend, type Friend } from './friend.ts';
 import type { BoonId, BossKind, Coat, Difficulty, FoeKind, InputFrame, OmenKind, RealmDef, SimEvent, Vec } from './types.ts';
 
@@ -41,6 +41,8 @@ export interface Foe {
   count: number;
   phase: 0 | 1;
   target: Vec;
+  /** Which player it has its eye on. */
+  prey: number;
 }
 
 export type Prompt = { do: 'open' | 'talk' | 'scratch' | 'leave'; at: Vec };
@@ -55,7 +57,16 @@ export interface World {
   downFor: number;
   tick: number;
   time: number;
+  /** Everyone playing. There's always at least one. */
+  heroes: Hero[];
+  /** Which of them is at this keyboard. */
+  me: number;
+  /** Whoever the rules are dealing with: the one swinging, or the one being chased. Between steps, it's you. */
   hero: Hero;
+  /** How many set out together. Everything gets tougher with it. */
+  crew: number;
+  /** Set on a guest's copy of the world, where only his own legs are real. In a replay nothing even makes a noise. */
+  echo: 'live' | 'replay' | null;
   foes: Foe[];
   shots: Shot[];
   zones: Zone[];
@@ -76,12 +87,13 @@ export interface World {
   /** Seconds since the boss fell. The way out appears once he's had his last word. */
   sinceBoss: number;
   lastPost: Vec;
-  prompt: Prompt | null;
+  /** Where to go next, on a guest's copy, where most of the monsters are missing. */
+  goal: Vec | null;
+  /** Everyone who turns up here, in every wave. */
+  cast: RealmDef['foes'];
   /** Everything that happened on the last step. Pictures, sound, captions and the Chorus all read from here. */
   events: SimEvent[];
   deeds: Deeds;
-  /** Level-ups the player hasn't chosen a gift for yet. */
-  gifts: number;
   zapped: Set<number>;
   nextId: number;
   random: () => number;
@@ -105,11 +117,30 @@ export function mulberry32(seed: number): () => number {
 function makeFoe(w: World, kind: FoeKind | BossKind, at: Vec, room: number, elite: boolean, champion = false): Foe {
   const boss = kind in BOSSES ? BOSSES[kind as BossKind] : null;
   const stats = boss ?? FOES[kind as FoeKind];
-  const hp = Math.round(stats.hp * DIFFICULTY[w.difficulty].foeHp * (boss && kind !== 'duchess' ? 1 : CHAPTER.hp(w.realm.chapter)) * (champion ? CHAMPION.hp : elite ? 1.7 : 1));
+  const hp = Math.round(stats.hp * DIFFICULTY[w.difficulty].foeHp * (boss && kind !== 'duchess' ? 1 : CHAPTER.hp(w.realm.chapter)) * (1 + (boss ? PARTY.bossHp : PARTY.foeHp) * (w.crew - 1)) * (champion ? CHAMPION.hp : elite ? 1.7 : 1));
   return {
     id: w.nextId++, kind, room, at: { ...at }, prev: { ...at }, vel: { x: 0, y: 0 }, home: { ...at }, heading: Math.PI / 2, hp, maxHp: hp, r: stats.r * (champion ? CHAMPION.r : elite ? 1.15 : 1), z: 0,
-    mode: 'near', t: 0, cool: 0, age: w.random() * 6, hurt: 0, elite, champion, awake: false, landed: false, side: w.random() < 0.5 ? 1 : -1, plan: '', turn: 0, count: 0, phase: 0, target: { ...at },
+    mode: 'near', t: 0, cool: 0, age: w.random() * 6, hurt: 0, elite, champion, awake: false, landed: false, side: w.random() < 0.5 ? 1 : -1, plan: '', turn: 0, count: 0, phase: 0, target: { ...at }, prey: 0,
   };
+}
+
+/** More of them, for a party: a bigger crowd in every room, some from somewhere worse, and one in gold. */
+function reinforcements(realm: RealmDef, terrain: Terrain, crew: number): RealmDef['foes'] {
+  const out: RealmDef['foes'] = [];
+  const crowds = new Map<string, RealmDef['foes']>();
+  for (const f of realm.foes) crowds.set(`${f.room}/${f.wave}`, [...(crowds.get(`${f.room}/${f.wave}`) ?? []), f]);
+  let n = 0;
+  for (const crowd of crowds.values()) {
+    const small = crowd.filter((f) => !f.champion);
+    if (small.length === 0) continue;
+    const extra = Math.ceil(small.length * PARTY.crowd * (crew - 1));
+    for (let i = 0; i < extra; i++) {
+      const like = small[(i * 2) % small.length]!, a = (n += 1) * 2.4;
+      const guests = PARTY.guests[realm.id];
+      out.push({ kind: i % 2 === 1 ? guests[n % guests.length]! : like.kind, at: slide(terrain, { x: like.at.x + Math.cos(a) * 1.5, y: like.at.y + Math.sin(a) * 1.5 }, 0.5), room: like.room, wave: like.wave, ...(i === extra - 1 ? { elite: true } : {}) });
+    }
+  }
+  return out;
 }
 
 /** A row of solid circles between two points. */
@@ -146,7 +177,7 @@ export function markOf(w: World): Mark {
 /** Puts a fresh realm back the way he left it. */
 function restore(w: World, m: Mark): void {
   w.lastPost = w.realm.posts.find((p) => dist(p, m.at) < 0.1) ?? w.realm.start;
-  Object.assign(w.hero, { at: { x: w.lastPost.x, y: w.lastPost.y + 0.9 }, prev: { x: w.lastPost.x, y: w.lastPost.y + 0.9 } });
+  for (const h of w.heroes) { h.at = slide(w.terrain, { x: w.lastPost.x + [0, -1.1, 1.1][h.id]!, y: w.lastPost.y + 0.9 }, HERO.r); h.prev = { ...h.at }; }
   w.foes = w.foes.filter((f) => !m.cleared.includes(f.room));
   for (const room of m.cleared) w.waiting.delete(room);
   for (const g of w.gates) if (m.cleared.includes(g.room)) { g.open = true; for (const s of g.solids) s.on = false; }
@@ -164,6 +195,9 @@ export interface WorldOptions {
   omens?: OmenKind[];
   /** Carry on from here. Comes with its own idea of who he is, so `hero` is ignored. */
   mark?: Mark | null;
+  /** Everyone playing together, host first. Leave it out to play alone. */
+  party?: HeroSave[];
+  me?: number;
   seed?: number;
 }
 
@@ -176,9 +210,11 @@ export function createWorld(realm: RealmDef, options: WorldOptions = {}): World 
     if (half) bar(terrain, { x: at.x - half, y: at.y - 0.5 }, { x: at.x + half, y: at.y - 0.5 });
   }
   const omens = options.omens ?? [];
+  const heroes = (options.party ?? [options.mark?.hero ?? options.hero ?? newSave()]).map((save, i) => newHero(save, { x: realm.start.x + [0, -1.1, 1.1][i]!, y: realm.start.y + (i > 0 ? 0.7 : 0) }, i));
+  const cast = heroes.length > 1 ? [...realm.foes, ...reinforcements(realm, terrain, heroes.length)] : realm.foes;
   const w: World = {
     realm, terrain, omens, difficulty: options.difficulty ?? 'alley', phase: 'playing', downFor: 0, tick: 0, time: 0,
-    hero: newHero(options.mark?.hero ?? options.hero ?? newSave(), realm.start),
+    heroes, me: options.me ?? 0, hero: heroes[options.me ?? 0]!, crew: heroes.length, echo: null, goal: null, cast,
     foes: [], shots: [], zones: [], pickups: [],
     vases: realm.vases.map((at) => ({ at, solid: addSolid(terrain, at, 0.32) })),
     chests: realm.chests.map((c) => ({ at: c.at, open: false })),
@@ -186,7 +222,7 @@ export function createWorld(realm: RealmDef, options: WorldOptions = {}): World 
     cages: realm.cages.map((c) => ({ at: c.at, coat: c.coat, hits: 0, solid: addSolid(terrain, c.at, 0.62) })),
     scenes: [...realm.scenes], friend: null,
     gates: realm.gates.map((g) => ({ ...g, open: false, solids: bar(terrain, g.from, g.to) })),
-    arenaGate: [], waiting: new Map(realm.foes.filter((f) => f.wave === 2).map((f) => [f.room, 2])), bossDown: false, sinceBoss: 0, lastPost: realm.start, prompt: null, events: [], deeds: newDeeds(realm.id), gifts: 0,
+    arenaGate: [], waiting: new Map(realm.foes.filter((f) => f.wave === 2).map((f) => [f.room, 2])), bossDown: false, sinceBoss: 0, lastPost: realm.start, events: [], deeds: newDeeds(realm.id),
     zapped: new Set(), nextId: 1, random: mulberry32(options.seed ?? 1),
     spawn(kind, at, room, elite = false) {
       const foe = makeFoe(w, kind, at, room, elite);
@@ -195,13 +231,15 @@ export function createWorld(realm: RealmDef, options: WorldOptions = {}): World 
       return foe;
     },
     gainXp(amount) {
-      const { hero } = w;
-      hero.xp += amount * DIFFICULTY[w.difficulty].xp * (omens.includes('sunny') ? 1.25 : 1);
-      while (hero.xp >= HERO.xpFor(hero.level)) {
-        hero.xp -= HERO.xpFor(hero.level);
-        hero.level += 1;
-        w.gifts += 1;
-        w.events.push({ type: 'level', level: hero.level });
+      // Everyone learns from it, whoever did it. There's more to learn from in company, so each one teaches less.
+      for (const hero of w.heroes) {
+        hero.xp += (amount / (1 + PARTY.crowd * (w.crew - 1))) * DIFFICULTY[w.difficulty].xp * (omens.includes('sunny') ? 1.25 : 1);
+        while (hero.xp >= HERO.xpFor(hero.level)) {
+          hero.xp -= HERO.xpFor(hero.level);
+          hero.level += 1;
+          hero.gifts += 1;
+          w.events.push({ type: 'level', level: hero.level, who: hero.id });
+        }
       }
     },
     onFoeDown(foe) {
@@ -213,7 +251,7 @@ export function createWorld(realm: RealmDef, options: WorldOptions = {}): World 
       if (foe.kind === 'duchess') {
         w.shots = [];
         w.zones = [];
-        w.hero.safe = 2;
+        for (const h of w.heroes) h.safe = 2;
         for (const f of w.foes) if (f.room < 0 && f !== foe) f.hp = 0;
         w.events.push({ type: 'duelWon', at: { ...foe.at } });
         return;
@@ -227,26 +265,30 @@ export function createWorld(realm: RealmDef, options: WorldOptions = {}): World 
       w.zones = [];
       for (const f of w.foes) if (f.room < 0 && f !== foe) f.hp = 0;
       for (const s of w.arenaGate) s.on = false;
-      w.hero.safe = 3;
+      for (const h of w.heroes) h.safe = 3;
       w.events.push({ type: 'bossDown', kind: foe.kind as BossKind, at: { ...foe.at } });
     },
     onHeroDown(by) {
       const { hero } = w;
-      hero.hp = 0;
-      hero.lives -= 1;
-      hero.dash = null;
-      hero.spin = 0;
-      w.deeds.deaths += 1;
+      Object.assign(hero, { hp: 0, dash: null, spin: 0, swing: null });
       w.deeds.lastKiller = by;
+      // While anyone's still up, there's somebody to help.
+      if (w.heroes.some((h) => h !== hero && standing(h))) {
+        Object.assign(hero, { down: true, up: 0, vel: { x: 0, y: 0 } });
+        w.events.push({ type: 'floored', at: { ...hero.at }, by });
+        return;
+      }
+      for (const h of w.heroes) h.lives -= 1;
+      w.deeds.deaths += 1;
       w.phase = 'down';
       w.downFor = 0;
       w.events.push({ type: 'heroDown', by, livesLeft: hero.lives });
     },
   };
-  if (omens.includes('feast')) w.hero.sardines = pocketOf(w.hero);
-  const first = realm.foes.filter((f) => f.wave === 1);
+  if (omens.includes('feast')) for (const h of heroes) h.sardines = pocketOf(h);
+  const first = cast.filter((f) => f.wave === 1);
   for (const f of first) w.foes.push(makeFoe(w, f.kind, f.at, f.room, f.elite ?? false, f.champion));
-  if (w.hero.friend) w.friend = newFriend(realm.start);
+  if (heroes[0]!.friend) w.friend = newFriend(realm.start);
   if (realm.duel) w.foes.push(makeFoe(w, 'duchess', realm.duel.at, realm.duel.room, false));
   if (omens.includes('crowd')) {
     for (const f of first.filter((f, i) => i % 4 === 1 && !f.champion)) w.foes.push(makeFoe(w, f.kind, slide(terrain, { x: f.at.x + 1.1, y: f.at.y + 0.7 }, 0.5), f.room, false));
@@ -259,6 +301,14 @@ export function createWorld(realm: RealmDef, options: WorldOptions = {}): World 
 /** Whoever the fight is about: the rival if she's here and in a mood, or else the boss of the place. */
 export const bossOf = (w: World): Foe | undefined => w.foes.find((f) => f.kind === 'duchess' && f.awake && f.hp > 0) ?? w.foes.find((f) => f.room === 99);
 
+/** Raises or drops the barrier round a boss fight. */
+export function shutArena(w: World, shut: boolean): void {
+  const last = w.gates.at(-1);
+  if (shut && last && w.arenaGate.length === 0) w.arenaGate = bar(w.terrain, last.from, last.to);
+  for (const s of w.arenaGate) s.on = shut;
+  if (!shut) w.arenaGate = [];
+}
+
 const inArena = (w: World, at: Vec, margin: number): boolean => {
   const { x, y, rx, ry } = w.realm.boss.arena;
   return ((at.x - x) / (rx - margin)) ** 2 + ((at.y - y) / (ry - margin)) ** 2 < 1;
@@ -266,16 +316,10 @@ const inArena = (w: World, at: Vec, margin: number): boolean => {
 
 /** Wakes at the last scratching post with one life fewer. What's dead stays dead. What isn't has had a rest. */
 export function rise(w: World): void {
-  const { hero } = w;
-  hero.at = { ...w.lastPost, y: w.lastPost.y + 0.9 };
-  hero.prev = { ...hero.at };
-  hero.vel = { x: 0, y: 0 };
-  hero.hp = hero.maxHp;
-  hero.sardines = pocketOf(hero);
-  hero.safe = 1.5;
-  hero.swing = null;
-  hero.landed = false;
-  hero.fury = 0;
+  for (const hero of w.heroes) {
+    hero.at = slide(w.terrain, { x: w.lastPost.x + [0, -1.1, 1.1][hero.id]!, y: w.lastPost.y + 0.9 }, HERO.r);
+    Object.assign(hero, { prev: { ...hero.at }, vel: { x: 0, y: 0 }, hp: hero.maxHp, sardines: pocketOf(hero), safe: 1.5, swing: null, landed: false, fury: 0, down: false, up: 0 });
+  }
   w.shots = [];
   w.zones = [];
   w.foes = w.foes.filter((f) => f.room >= 0);
@@ -283,16 +327,14 @@ export function rise(w: World): void {
     if (f.hp <= 0) continue;
     Object.assign(f, { at: { ...f.home }, prev: { ...f.home }, vel: { x: 0, y: 0 }, hp: f.maxHp, mode: 'near', t: 0, z: 0, awake: false, phase: 0, turn: 0, count: 0, plan: '', landed: false });
   }
-  for (const s of w.arenaGate) s.on = false;
-  w.arenaGate = [];
+  shutArena(w, false);
   w.phase = 'playing';
 }
 
 /** How long a beaten boss gets before the exit opens, in seconds. */
 export const LAST_WORDS = 2;
 
-function findPrompt(w: World): Prompt | null {
-  const { at } = w.hero;
+export function findPrompt(w: World, { at }: Hero): Prompt | null {
   const chest = w.chests.find((c) => !c.open && dist(c.at, at) < 1.3);
   if (chest) return { do: 'open', at: chest.at };
   if (w.sinceBoss > LAST_WORDS && dist(w.realm.exit, at) < 1.6) return { do: 'leave', at: w.realm.exit };
@@ -308,10 +350,14 @@ function use(w: World, prompt: Prompt): void {
     const i = w.chests.findIndex((c) => c.at === prompt.at);
     const { gives } = realm.chests[i]!;
     w.chests[i]!.open = true;
-    if ('weapon' in gives) {
-      if (!hero.weapons.includes(gives.weapon)) hero.weapons.push(gives.weapon);
-      hero.weapon = gives.weapon;
-    } else if (!hero.relics.includes(gives.relic)) hero.relics.push(gives.relic);
+    // One each. The gods buy in bulk.
+    for (const h of w.heroes) {
+      if ('weapon' in gives) {
+        if (!h.weapons.includes(gives.weapon)) h.weapons.push(gives.weapon);
+        // An archer keeps hold of the bow. Spares still make him stronger.
+        if (h.role === 'sword' && !h.swing) h.weapon = gives.weapon;
+      } else if (!h.relics.includes(gives.relic)) h.relics.push(gives.relic);
+    }
     w.events.push({ type: 'chest', at: { ...prompt.at }, gives });
   } else if (prompt.do === 'talk') w.events.push({ type: 'talk', id: realm.people.find((p) => p.at === prompt.at)!.id });
   else if (prompt.do === 'scratch') {
@@ -330,34 +376,72 @@ function use(w: World, prompt: Prompt): void {
 function stepTraps(w: World): void {
   for (const t of w.realm.traps) {
     const { r, warn, live, damage, by } = TRAPS[t.kind];
-    if ((w.time + t.phase) % t.every >= DT || dist(t.at, w.hero.at) > 14) continue;
+    if ((w.time + t.phase) % t.every >= DT || !w.heroes.some((h) => dist(t.at, h.at) < 14)) continue;
     zone(w, { look: t.kind, at: t.at, r, warn, live, damage, both: true, by });
   }
 }
 
-function stepPlaces(w: World): void {
-  const { hero } = w;
+/** What each player picks up, and passes. */
+function stepErrands(w: World, hero: Hero): void {
   const treat = w.treats.find((t) => dist(t.at, hero.at) < 0.9);
   if (treat) {
     w.treats.splice(w.treats.indexOf(treat), 1);
-    hero.treats += 1;
-    hero.maxHp = maxHpOf(hero);
-    hero.hp = Math.min(hero.maxHp, hero.hp + 30);
+    for (const h of w.heroes) {
+      h.treats += 1;
+      h.maxHp = maxHpOf(h);
+      if (!h.down) h.hp = Math.min(h.maxHp, h.hp + 30);
+    }
     w.events.push({ type: 'treat', at: { ...treat.at }, count: w.realm.treats.length - w.treats.length, of: w.realm.treats.length });
     w.gainXp(18);
   }
-  if (w.bossDown) w.sinceBoss += DT;
   // Going past one is enough to remember it. Using it is what heals.
   const post = w.realm.posts.find((p) => p !== w.lastPost && dist(p, hero.at) < 3.2);
   if (post && !w.foes.some((f) => f.awake && f.hp > 0 && dist(f.at, hero.at) < 9)) {
     w.lastPost = post;
     w.events.push({ type: 'lit', at: { ...post } });
   }
+  for (const p of w.pickups) {
+    if (hero.sardines >= pocketOf(hero) || dist(p.at, hero.at) > 0.9) continue;
+    p.age = Infinity;
+    hero.sardines += 1;
+    w.events.push({ type: 'pick', at: { ...p.at }, what: 'sardine' });
+  }
+  w.pickups = w.pickups.filter((p) => p.age < Infinity);
+}
+
+/** Nobody misses the story, and nobody gets locked out of a big fight. */
+function gather(w: World, lead: Hero): void {
+  for (const h of w.heroes) {
+    if (h === lead || h.gone) continue;
+    if (h.down) Object.assign(h, { down: false, up: 0, hp: Math.round(h.maxHp / 2) });
+    if (dist(h.at, lead.at) < 6) continue;
+    const from = { ...h.at };
+    h.at = slide(w.terrain, { x: lead.at.x + (h.id % 2 ? -1.1 : 1.1), y: lead.at.y + 0.6 }, HERO.r);
+    Object.assign(h, { prev: { ...h.at }, vel: { x: 0, y: 0 }, dash: null, safe: Math.max(h.safe, 1) });
+    w.events.push({ type: 'blink', from, to: { ...h.at }, who: h.id });
+  }
+}
+
+/** On the floor. Up again once a friend has stood over him for a bit, or by himself when it's gone quiet. */
+function lieDown(w: World, hero: Hero): void {
+  hero.prev = { ...hero.at };
+  const help = w.heroes.some((h) => standing(h) && dist(h.at, hero.at) < 1.8);
+  const quiet = !w.foes.some((f) => f.awake && f.hp > 0 && dist(f.at, hero.at) < 12);
+  hero.up = Math.max(0, hero.up + DT * (help ? 1 : quiet ? 0.5 : -0.3));
+  if (hero.up < PARTY.revive) return;
+  Object.assign(hero, { down: false, up: 0, hp: Math.round(hero.maxHp * 0.5), safe: 1.6 });
+  w.events.push({ type: 'revived', at: { ...hero.at } });
+}
+
+function stepPlaces(w: World): void {
+  const crowd = w.heroes.filter(standing);
+  const near = (at: Vec, r: number): Hero | undefined => crowd.find((h) => dist(h.at, at) < r);
+  if (w.bossDown) w.sinceBoss += DT;
   for (const [room, wave] of w.waiting) {
     if (w.foes.some((f) => f.room === room && f.hp > 0)) continue;
-    if (w.realm.foes.some((f) => f.room === room && f.wave === wave + 1)) w.waiting.set(room, wave + 1);
+    if (w.cast.some((f) => f.room === room && f.wave === wave + 1)) w.waiting.set(room, wave + 1);
     else w.waiting.delete(room);
-    const late = w.realm.foes.filter((f) => f.room === room && f.wave === wave);
+    const late = w.cast.filter((f) => f.room === room && f.wave === wave);
     for (const f of late) {
       const foe = makeFoe(w, f.kind, f.at, room, f.elite ?? false, f.champion);
       w.foes.push(foe);
@@ -373,42 +457,58 @@ function stepPlaces(w: World): void {
     for (const s of gate.solids) s.on = false;
     w.events.push({ type: 'gate', at: { x: (gate.from.x + gate.to.x) / 2, y: (gate.from.y + gate.to.y) / 2 } });
   }
-  for (const p of w.pickups) {
-    p.age += DT;
-    if (hero.sardines >= pocketOf(hero) || dist(p.at, hero.at) > 0.9) continue;
-    p.age = Infinity;
-    hero.sardines += 1;
-    w.events.push({ type: 'pick', at: { ...p.at }, what: 'sardine' });
-  }
-  w.pickups = w.pickups.filter((p) => p.age < Infinity);
+  for (const p of w.pickups) p.age += DT;
 
   // Stepping well inside the ring starts the fight, and shuts the way out.
   const rival = w.foes.find((f) => f.kind === 'duchess');
-  if (rival && !rival.awake && rival.hp > 0 && dist(rival.at, hero.at) < 6.5) {
+  const caller = rival && !rival.awake && rival.hp > 0 && near(rival.at, 6.5);
+  if (caller) {
+    gather(w, caller);
     rival.awake = true;
     rival.mode = 'recover';
     rival.t = 0.8;
     w.events.push({ type: 'bossWake', kind: 'duchess' });
   }
-  const scene = w.scenes.find((s) => dist(s.at, hero.at) < s.r);
-  if (scene && !w.foes.some((f) => f.awake && f.hp > 0 && dist(f.at, hero.at) < 9)) {
+  const scene = w.scenes.find((s) => near(s.at, s.r));
+  const first = scene && near(scene.at, scene.r)!;
+  if (first && !w.foes.some((f) => f.awake && f.hp > 0 && dist(f.at, first.at) < 9)) {
+    gather(w, first);
     w.scenes.splice(w.scenes.indexOf(scene), 1);
     w.events.push({ type: 'scene', id: scene.id });
   }
   const boss = w.foes.find((f) => f.room === 99);
-  if (boss && !boss.awake && boss.hp > 0 && inArena(w, hero.at, 2)) {
+  const brave = crowd.find((h) => inArena(w, h.at, 2));
+  if (boss && !boss.awake && boss.hp > 0 && brave) {
+    gather(w, brave);
     boss.awake = true;
     boss.mode = 'recover';
     boss.t = 1.2;
-    boss.heading = angleTo(boss.at, hero.at);
-    const last = w.gates.at(-1);
-    if (last) w.arenaGate = bar(w.terrain, last.from, last.to);
+    boss.heading = angleTo(boss.at, brave.at);
+    shutArena(w, true);
     w.events.push({ type: 'bossWake', kind: boss.kind as BossKind });
   }
 }
 
-/** Moves everything on by one sixtieth of a second. */
-export function step(w: World, input: InputFrame): void {
+/** Whoever's closest, though it won't change its mind over a step or two. */
+function pickPrey(w: World, foe: Foe): Hero {
+  let best = w.heroes[foe.prey]!;
+  let least = standing(best) ? dist(best.at, foe.at) - 1.2 : Infinity;
+  for (const h of w.heroes) {
+    const d = standing(h) ? dist(h.at, foe.at) : Infinity;
+    if (d >= least) continue;
+    best = h;
+    least = d;
+  }
+  foe.prey = best.id;
+  return best;
+}
+
+/**
+ * Moves everything on by one sixtieth of a second. Alone, pass what you're pressing. In company, pass a list for each
+ * player: usually one frame, none if his haven't arrived yet, or two if he's catching up.
+ */
+export function step(w: World, input: InputFrame | InputFrame[][]): void {
+  const pressed = Array.isArray(input) ? input : [[input]];
   w.events.length = 0;
   w.tick += 1;
   if (w.phase === 'down') {
@@ -423,35 +523,48 @@ export function step(w: World, input: InputFrame): void {
   w.time += DT;
   w.deeds.seconds = w.time;
 
-  stepHero(w, input);
+  const using = new Set<Hero>();
+  for (const hero of w.heroes) {
+    if (hero.gone) continue;
+    as(w, hero, () => {
+      if (hero.down) { lieDown(w, hero); return; }
+      for (const frame of pressed[hero.id] ?? []) {
+        stepHero(w, frame);
+        if (frame.use) using.add(hero);
+      }
+    });
+  }
   if (w.friend) stepFriend(w, w.friend);
-  for (const foe of w.foes) if (foe.hp > 0) (isBoss(foe) ? stepBoss : stepFoe)(w, foe);
+  for (const foe of w.foes) if (foe.hp > 0) as(w, pickPrey(w, foe), () => (isBoss(foe) ? stepBoss : stepFoe)(w, foe));
   spreadOut(w);
   stepTraps(w);
   stepShots(w);
   stepZones(w);
   w.foes = w.foes.filter((f) => f.hp > 0 || f.room === 99);
-  if (w.phase !== 'playing') return;
-  stepPlaces(w);
-  w.prompt = findPrompt(w);
-  if (input.use && w.prompt) use(w, w.prompt);
+  if (w.phase === 'playing') {
+    for (const hero of w.heroes) if (standing(hero)) as(w, hero, () => stepErrands(w, hero));
+    stepPlaces(w);
+    for (const hero of w.heroes) {
+      hero.prompt = standing(hero) ? findPrompt(w, hero) : null;
+      if (using.has(hero) && hero.prompt) as(w, hero, () => use(w, hero.prompt!));
+    }
+  }
 }
 
 const BOON_IDS: BoonId[] = ['claws', 'fur', 'zoomies', 'grudge', 'snack', 'static', 'arms', 'finish', 'feet'];
 const ONCE: BoonId[] = ['feet'];
 
 /** Three different gifts to choose from. */
-export function offerGifts(w: World): BoonId[] {
-  const pool = BOON_IDS.filter((b) => !(ONCE.includes(b) && w.hero.boons[b] > 0) && w.hero.boons[b] < 4);
+export function offerGifts(w: World, hero = w.hero): BoonId[] {
+  const pool = BOON_IDS.filter((b) => !(ONCE.includes(b) && hero.boons[b] > 0) && hero.boons[b] < 4);
   const out: BoonId[] = [];
   while (out.length < 3) out.push(pool.splice(Math.floor(w.random() * pool.length), 1)[0]!);
   return out;
 }
 
-export function takeGift(w: World, boon: BoonId): void {
-  const { hero } = w;
+export function takeGift(w: World, boon: BoonId, hero = w.hero): void {
   hero.boons[boon] += 1;
-  w.gifts -= 1;
+  hero.gifts -= 1;
   if (boon === 'fur') {
     hero.maxHp = maxHpOf(hero);
     hero.hp = Math.min(hero.maxHp, hero.hp + 25);
@@ -460,6 +573,6 @@ export function takeGift(w: World, boon: BoonId): void {
 }
 
 export function saveOf(hero: Hero): HeroSave {
-  const { weapons, weapon, relics, treats, freed, friend, boons, level, xp, lives, sardines } = hero;
-  return structuredClone({ weapons, weapon, relics, treats, freed, friend, boons, level, xp, lives, sardines });
+  const { role, weapons, weapon, relics, treats, freed, friend, boons, level, xp, lives, sardines } = hero;
+  return structuredClone({ role, weapons, weapon, relics, treats, freed, friend, boons, level, xp, lives, sardines });
 }

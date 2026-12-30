@@ -46,7 +46,7 @@ describe('the written verse', () => {
     }
   });
   it('is about what really happened', () => {
-    const v = writtenVerse({ ...newDeeds('below'), felled: { bones: 4, gravy: 1 }, deaths: 2, lastKiller: 'a ghost', vases: 1, swings: { opener: 3, herring: 40, yarn: 0, pan: 0, fork: 0 } });
+    const v = writtenVerse({ ...newDeeds('below'), felled: { bones: 4, gravy: 1 }, deaths: 2, lastKiller: 'a ghost', vases: 1, swings: { opener: 3, herring: 40, yarn: 0, pan: 0, fork: 0, bow: 0, wand: 0 } });
     expect(v.verse).toContain('He felled 5 enemies, mostly with a fish.');
     expect(v.verse).toContain('He died twice.');
     expect(writtenVerse({ ...newDeeds('garden'), vases: 9 }).verse).toContain('9 vases');

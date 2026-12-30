@@ -1,0 +1,73 @@
+/** Anyone's idea of their own address on the internet comes from one of these. Nothing about the game goes through them. */
+const HELP: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+const PATIENCE = 2200;
+
+/**
+ * A direct line between two browsers. `sure` messages always arrive, in order. `quick` ones may get lost, which is fine
+ * for things that will be out of date in a moment anyway.
+ */
+export class Link {
+  onMessage: (message: unknown) => void = () => {};
+  onOpen: () => void = () => {};
+  onClose: () => void = () => {};
+  private readonly peer = new RTCPeerConnection({ iceServers: HELP });
+  private readonly sureLine = this.peer.createDataChannel('sure', { negotiated: true, id: 0 });
+  private readonly quickLine = this.peer.createDataChannel('quick', { negotiated: true, id: 1, ordered: false, maxRetransmits: 0 });
+  private done = false;
+  private open = false;
+
+  constructor() {
+    for (const line of [this.sureLine, this.quickLine]) {
+      line.onmessage = (e) => { try { this.onMessage(JSON.parse(String(e.data))); } catch { /* not one of ours */ } };
+      line.onopen = () => { if (!this.open && this.sureLine.readyState === 'open' && this.quickLine.readyState === 'open') { this.open = true; this.onOpen(); } };
+      line.onclose = () => this.close();
+    }
+    this.peer.onconnectionstatechange = () => { if (['failed', 'closed'].includes(this.peer.connectionState)) this.close(); };
+  }
+
+  get ready(): boolean {
+    return this.open && !this.done;
+  }
+
+  sure(message: unknown): void {
+    if (this.sureLine.readyState === 'open') this.sureLine.send(JSON.stringify(message));
+  }
+
+  quick(message: unknown): void {
+    // If the line's clogged, skip one. There'll be another along in a twentieth of a second.
+    if (this.quickLine.readyState === 'open' && this.quickLine.bufferedAmount < 60_000) this.quickLine.send(JSON.stringify(message));
+  }
+
+  /** "Here's how to reach me." Waits a moment to find out all the ways there are. */
+  private async card(): Promise<string> {
+    if (this.peer.iceGatheringState !== 'complete') {
+      await new Promise<void>((done) => {
+        const timer = setTimeout(done, PATIENCE);
+        this.peer.addEventListener('icegatheringstatechange', () => { if (this.peer.iceGatheringState === 'complete') { clearTimeout(timer); done(); } });
+      });
+    }
+    return this.peer.localDescription!.sdp;
+  }
+
+  async offer(): Promise<string> {
+    await this.peer.setLocalDescription(await this.peer.createOffer());
+    return this.card();
+  }
+
+  async answer(offer: string): Promise<string> {
+    await this.peer.setRemoteDescription({ type: 'offer', sdp: offer });
+    await this.peer.setLocalDescription(await this.peer.createAnswer());
+    return this.card();
+  }
+
+  async accept(answer: string): Promise<void> {
+    await this.peer.setRemoteDescription({ type: 'answer', sdp: answer });
+  }
+
+  close(): void {
+    if (this.done) return;
+    this.done = true;
+    this.peer.close();
+    this.onClose();
+  }
+}

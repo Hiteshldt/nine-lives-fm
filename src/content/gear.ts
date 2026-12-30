@@ -1,7 +1,7 @@
 import type { IconName } from '../ui/icons.ts';
-import type { BoonId, Difficulty, RelicId, WeaponId } from '../sim/types.ts';
+import type { BoonId, Difficulty, RelicId, Role, WeaponId } from '../sim/types.ts';
 
-export const WEAPON_NAMES: Record<WeaponId, string> = { opener: 'Letter Opener', herring: 'Herring of Truth', pan: 'Frying Pan', yarn: 'Yarn of Fate', fork: 'Toasting Fork' };
+export const WEAPON_NAMES: Record<WeaponId, string> = { opener: 'Letter Opener', herring: 'Herring of Truth', pan: 'Frying Pan', yarn: 'Yarn of Fate', fork: 'Toasting Fork', bow: 'Rubber Band Bow', wand: 'Feather Wand' };
 
 export const RELIC_NAMES: Record<RelicId, string> = { sandals: 'Fast Sandals', comb: 'Lucky Comb', cape: 'Cape of Drama', mitt: 'Oven Mitt', helmet: 'Real Helmet', bell: 'Angry Bell' };
 
@@ -17,5 +17,7 @@ export const BOONS: Record<BoonId, { name: string; does: string; icon: IconName;
   finish: { name: 'Third Swipe', does: 'Bigger finish', icon: 'star', color: '#fff0a0' },
   feet: { name: 'Good Feet', does: 'Cheat death', icon: 'paw', color: '#9affb0' },
 };
+
+export const ROLE_NAMES: Record<Role, string> = { sword: 'Sword', bow: 'Bow', mage: 'Mage' };
 
 export const DIFFICULTY_NAMES: Record<Difficulty, string> = { house: 'House cat', alley: 'Alley cat', lion: 'Lion' };

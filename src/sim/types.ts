@@ -22,7 +22,9 @@ export interface InputFrame {
 export const NO_INPUT: InputFrame = { x: 0, y: 0, aim: null, attack: false, power: false, dash: false, use: false, eat: false, swap: false };
 
 export type RealmId = 'ruins' | 'garden' | 'below' | 'forge' | 'above';
-export type WeaponId = 'opener' | 'herring' | 'yarn' | 'pan' | 'fork';
+export type WeaponId = 'opener' | 'herring' | 'yarn' | 'pan' | 'fork' | 'bow' | 'wand';
+/** What kind of cat you are. */
+export type Role = 'sword' | 'bow' | 'mage';
 export type RelicId = 'sandals' | 'comb' | 'cape' | 'mitt' | 'helmet' | 'bell';
 export type FoeKind = 'pot' | 'snake' | 'bones' | 'shade' | 'harpy' | 'cherub' | 'statue' | 'satyr' | 'hedge' | 'ember' | 'golem' | 'crab' | 'bee' | 'bat' | 'book';
 export type BossKind = 'terry' | 'maureen' | 'gravy' | 'colin' | 'bronton' | 'duchess';
@@ -86,7 +88,7 @@ export interface RealmDef {
   exit: Vec;
 }
 
-export type SimEvent =
+type Happening =
   | { type: 'swing'; weapon: WeaponId; stage: number; at: Vec; angle: number; reach: number; arc: number }
   | { type: 'special'; weapon: WeaponId; at: Vec }
   | { type: 'tooAngry' }
@@ -126,9 +128,15 @@ export type SimEvent =
   | { type: 'bossPhase'; kind: BossKind }
   | { type: 'bossStun'; kind: BossKind; why: BossSlip }
   | { type: 'bossDown'; kind: BossKind; at: Vec }
-  | { type: 'leave' };
+  | { type: 'leave' }
+  | { type: 'floored'; at: Vec; by: string }
+  | { type: 'revived'; at: Vec }
+  | { type: 'heal'; at: Vec; amount: number };
+
+/** `who` is the player it happened to, or because of, when there is one. */
+export type SimEvent = Happening & { who?: number };
 
 /** How each boss makes a fool of itself. */
 export type BossSlip = 'wall' | 'mirror' | 'argue' | 'lens' | 'yawn' | 'preen';
-export type ShotLook = 'soul' | 'arrow' | 'fire' | 'spark' | 'yarn' | 'shard' | 'venom' | 'coal' | 'letter';
-export type ZoneLook = 'slam' | 'bolt' | 'fire' | 'rock' | 'ring' | 'charge' | 'spikes' | 'thorn' | 'geyser' | 'gaze';
+export type ShotLook = 'soul' | 'arrow' | 'fire' | 'spark' | 'yarn' | 'shard' | 'venom' | 'coal' | 'letter' | 'quill' | 'magic';
+export type ZoneLook = 'slam' | 'bolt' | 'fire' | 'rock' | 'ring' | 'charge' | 'spikes' | 'thorn' | 'geyser' | 'gaze' | 'quills' | 'magic';

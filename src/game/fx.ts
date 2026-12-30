@@ -105,11 +105,12 @@ export class Fx {
     this.floor = scene.add.graphics().setDepth(DEPTH.floor);
   }
 
-  bit(sprite: string | string[], x: number, y: number, o: Partial<{ vx: number; vy: number; gravity: number; life: number; tint: number; spin: number; depth: number; alpha: number; scale: number; fade: boolean; add: boolean }> = {}): void {
+  bit(sprite: string | string[], x: number, y: number, o: Partial<{ vx: number; vy: number; gravity: number; life: number; tint: number; spin: number; depth: number; alpha: number; scale: number; fade: boolean; add: boolean; angle: number }> = {}): void {
     if (this.bits.length > 420) return;
     const frames = Array.isArray(sprite) ? sprite : [sprite];
     const image = this.scene.add.image(x, y, ATLAS, frames[0]!).setDepth(o.depth ?? DEPTH.effects).setAlpha(o.alpha ?? 1).setScale(o.scale ?? 1);
     if (o.tint !== undefined) image.setTint(o.tint);
+    if (o.angle !== undefined) image.setRotation(o.angle);
     if (o.add) image.setBlendMode(Phaser.BlendModes.ADD);
     this.bits.push({ image, frames, vx: o.vx ?? 0, vy: o.vy ?? 0, gravity: o.gravity ?? 0, age: 0, life: o.life ?? 0.4, spin: o.spin ?? 0, fade: o.fade ?? true });
   }

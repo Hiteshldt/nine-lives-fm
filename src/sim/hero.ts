@@ -1,12 +1,13 @@
 import { along, angleDelta, angleTo, dist } from './geometry.ts';
-import { breakVases, foesInArc, hurtFoe, shoot, zone } from './combat.ts';
+import { breakVases, foesInArc, hurtFoe, isBoss, shoot, zone } from './combat.ts';
 import { slide } from './terrain.ts';
-import { DIFFICULTY, DT, HERO, WEAPONS } from './tuning.ts';
-import type { BoonId, Coat, InputFrame, RelicId, Vec, WeaponId } from './types.ts';
-import type { World } from './world.ts';
+import { DIFFICULTY, DT, HERO, ROLES, SPARE_ARM, WEAPONS } from './tuning.ts';
+import type { BoonId, Coat, InputFrame, RelicId, Role, Vec, WeaponId } from './types.ts';
+import type { Prompt, World } from './world.ts';
 
 /** What carries over from one realm to the next, and what gets saved. */
 export interface HeroSave {
+  role: Role;
   weapons: WeaponId[];
   weapon: WeaponId;
   relics: RelicId[];
@@ -32,6 +33,18 @@ export interface Swing {
 }
 
 export interface Hero extends HeroSave {
+  /** Which player this is. The host is 0. */
+  id: number;
+  /** Knocked over, and waiting for a friend. Only happens in company. */
+  down: boolean;
+  /** How far he's been helped up, in seconds. */
+  up: number;
+  /** Left the party. */
+  gone: boolean;
+  /** Level-ups he hasn't chosen a gift for yet. */
+  gifts: number;
+  /** What he'd do if he pressed use. */
+  prompt: Prompt | null;
   at: Vec;
   prev: Vec;
   vel: Vec;
@@ -56,29 +69,35 @@ export interface Hero extends HeroSave {
   landed: boolean;
 }
 
-export const newSave = (): HeroSave => ({
-  weapons: ['opener'], weapon: 'opener', relics: [], treats: 0, freed: [], friend: false, level: 1, xp: 0, lives: HERO.lives, sardines: HERO.sardines,
+export const newSave = (role: Role = 'sword'): HeroSave => ({
+  role, weapons: [ROLES[role].weapon], weapon: ROLES[role].weapon, relics: [], treats: 0, freed: [], friend: false, level: 1, xp: 0, lives: HERO.lives, sardines: HERO.sardines,
   boons: { claws: 0, fur: 0, zoomies: 0, grudge: 0, snack: 0, static: 0, arms: 0, finish: 0, feet: 0 },
 });
 
-export const maxHpOf = (save: HeroSave): number => HERO.hp + 25 * save.boons.fur + HERO.treatHp * save.treats;
+export const maxHpOf = (save: HeroSave): number => HERO.hp + ROLES[save.role].hp + 25 * save.boons.fur + HERO.treatHp * save.treats;
 export const pocketOf = (save: HeroSave): number => HERO.sardines + save.boons.snack;
 
-export function newHero(save: HeroSave, at: Vec): Hero {
+export function newHero(save: HeroSave, at: Vec, id = 0): Hero {
   return {
-    ...structuredClone(save), at: { ...at }, prev: { ...at }, vel: { x: 0, y: 0 }, heading: 0, hp: maxHpOf(save), maxHp: maxHpOf(save), fury: 0,
+    ...structuredClone(save), id, down: false, up: 0, gone: false, gifts: 0, prompt: null, at: { ...at }, prev: { ...at }, vel: { x: 0, y: 0 }, heading: 0, hp: maxHpOf(save), maxHp: maxHpOf(save), fury: 0,
     swing: null, combo: { stage: 0, left: 0 }, queued: 0, dash: null, dashCool: 0, safe: 0, hurt: 0, spin: 0, spinTick: 0, idle: 0, napping: false, landed: false,
   };
 }
 
+/** Weapons that throw something. */
+export const throws = (weapon: WeaponId): boolean => WEAPONS[weapon].arc === 0;
+
+/** On his feet and in the game. */
+export const standing = (hero: Hero): boolean => !hero.down && !hero.gone;
+
 const reachOf = (hero: Hero): number => WEAPONS[hero.weapon].reach * (1 + 0.14 * hero.boons.arms);
 
 /** Points the attack where the player means: the mouse, the way they're pushing, or whoever is closest. */
-function aimed(w: World, input: InputFrame, pushing: boolean): number {
+export function aimed(w: World, input: InputFrame, pushing: boolean): number {
   const { hero } = w;
   if (input.aim !== null) return input.aim;
   const want = pushing ? Math.atan2(input.y, input.x) : hero.heading;
-  const reach = hero.weapon === 'yarn' ? 7 : 3.4;
+  const reach = throws(hero.weapon) ? WEAPONS[hero.weapon].reach + 1 : 3.4;
   const near = w.foes
     .filter((f) => f.hp > 0 && dist(f.at, hero.at) < reach + f.r && Math.abs(angleDelta(want, angleTo(hero.at, f.at))) < (pushing ? 1.1 : Math.PI))
     .sort((a, b) => dist(a.at, hero.at) - dist(b.at, hero.at))[0];
@@ -89,13 +108,22 @@ function strike(w: World, swing: Swing): void {
   const { hero } = w;
   const stats = WEAPONS[hero.weapon];
   const last = swing.stage === 2;
-  const damage = stats.hits[swing.stage]! * (last ? 1 + 0.35 * hero.boons.finish : 1);
+  const damage = stats.hits[swing.stage]! * (last ? 1 + 0.35 * hero.boons.finish : 1) * (hero.weapon === ROLES[hero.role].weapon && hero.role !== 'sword' ? 1 + SPARE_ARM * (hero.weapons.length - 1) : 1);
   if (hero.weapon === 'yarn') {
     const reach = reachOf(hero);
     for (const spread of last ? [-0.3, 0, 0.3] : [0]) {
       const shot = shoot(w, { look: 'yarn', at: along(hero.at, swing.angle, 0.4), angle: swing.angle + spread, speed: 14, damage, mine: true, r: 0.36, rage: 0.4, by: 'yarn' });
       shot.left = reach / 14;
     }
+    return;
+  }
+  if (hero.weapon === 'bow') {
+    // Three at once to finish, and those go straight through.
+    for (const spread of last ? [-0.15, 0, 0.15] : [0]) shoot(w, { look: 'quill', at: along(hero.at, swing.angle, 0.5), angle: swing.angle + spread, speed: 19, damage, mine: true, r: 0.26, rage: last ? 0.45 : 1, seconds: reachOf(hero) / 19, pierce: last, by: 'bow' });
+    return;
+  }
+  if (hero.weapon === 'wand') {
+    shoot(w, { look: 'magic', at: along(hero.at, swing.angle, 0.5), angle: swing.angle, speed: last ? 9 : 11.5, damage, mine: true, r: last ? 0.5 : 0.32, rage: 0.9, seconds: reachOf(hero) / 11, pierce: last, by: 'wand' });
     return;
   }
   if (hero.weapon === 'pan') batBack(w, swing.angle, reachOf(hero) + 0.6, stats.arc + 0.5);
@@ -107,9 +135,11 @@ function strike(w: World, swing: Swing): void {
 
 /** Return to sender. */
 function batBack(w: World, angle: number, reach: number, arc: number): void {
+  if (w.echo) return;
   for (const s of w.shots) {
     if (s.mine || dist(s.at, w.hero.at) > reach || Math.abs(angleDelta(angle, angleTo(w.hero.at, s.at))) > arc) continue;
     s.mine = true;
+    s.owner = w.hero.id;
     s.angle += Math.PI;
     s.speed *= 1.8;
     s.damage *= 3;
@@ -153,6 +183,21 @@ function special(w: World, input: InputFrame): void {
     for (let i = 0; i < 8; i++) zone(w, { look: 'fire', at: along(hero.at, (i / 8) * Math.PI * 2, 2.2), r: 1.25, warn: 0.06 + i * 0.03, live: 0.7, damage: 19, mine: true, by: 'pan' });
   } else if (hero.weapon === 'yarn') {
     for (let i = 0; i < 10; i++) shoot(w, { look: 'yarn', at: hero.at, angle: aimed(w, input, false) + (i / 10) * Math.PI * 2, speed: 13, damage: 11, mine: true, r: 0.4, seconds: 0.42, by: 'yarn' });
+  } else if (hero.weapon === 'bow') {
+    // Everything he's got, straight up. It comes down over there.
+    const angle = aimed(w, input, false), prey = w.foes.filter((f) => f.hp > 0 && f.awake && dist(f.at, hero.at) < 9.5).sort((a, b) => dist(a.at, hero.at) - dist(b.at, hero.at))[0];
+    const middle = prey?.at ?? along(hero.at, angle, 4.5);
+    for (let i = 0; i < 18; i++) { const a = i * 2.4, d = i === 0 ? 0 : 0.5 + Math.sqrt(i) * 0.62; zone(w, { look: 'quills', at: along(middle, a, d), r: 0.95, warn: 0.25 + i * 0.045, live: 0.12, damage: 15, mine: true, by: 'bow' }); }
+  } else if (hero.weapon === 'wand') {
+    zone(w, { look: 'magic', at: hero.at, r: 4.4, warn: 0.22, live: 0.16, damage: 38, mine: true, by: 'wand' });
+    if (w.echo) return;
+    for (const f of w.foes) if (f.hp > 0 && f.awake && !isBoss(f) && dist(f.at, hero.at) < 5) { f.mode = 'stun'; f.t = f.champion ? 0.8 : 1.8; f.z = 0; }
+    for (const h of w.heroes) {
+      if (!standing(h) || dist(h.at, hero.at) > 7 || h.hp >= h.maxHp) continue;
+      const amount = Math.min(h.maxHp - h.hp, Math.round(h.maxHp * 0.22));
+      h.hp += amount;
+      w.events.push({ type: 'heal', at: { ...h.at }, amount, who: h.id });
+    }
   } else {
     const near = w.foes.filter((f) => f.hp > 0 && dist(f.at, hero.at) < 8).sort((a, b) => dist(a.at, hero.at) - dist(b.at, hero.at)).slice(0, 6);
     for (const f of near) zone(w, { look: 'bolt', at: f.at, r: 1.1, warn: 0.12, live: 0.1, damage: 52, mine: true, by: 'fork' });
@@ -266,7 +311,7 @@ export function stepHero(w: World, input: InputFrame): void {
     w.deeds.swings[hero.weapon] += 1;
   }
 
-  const top = HERO.speed * (hero.relics.includes('sandals') ? 1.14 : 1) * (hero.swing ? HERO.swingSpeed : 1);
+  const top = HERO.speed * ROLES[hero.role].speed * (hero.relics.includes('sandals') ? 1.14 : 1) * (hero.swing ? HERO.swingSpeed : 1);
   const wantX = pushing ? (input.x / Math.max(1, Math.hypot(input.x, input.y))) * top : 0;
   const wantY = pushing ? (input.y / Math.max(1, Math.hypot(input.x, input.y))) * top : 0;
   const gap = Math.hypot(wantX - hero.vel.x, wantY - hero.vel.y);
