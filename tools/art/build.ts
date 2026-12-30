@@ -39,7 +39,6 @@ for (const id of ORDER) {
   save(`${id}.png`, ground);
   // A small copy with everything standing on it, for the water to reflect.
   const whole = new Pixels(ground.w, ground.h);
-  for (const { kind, at } of realm.far) { const art = scenery[`far_${kind}`]!; whole.blit(art, Math.round(at.x * 16 - art.w / 2), Math.round(at.y * 16 + 4 - art.h)); }
   whole.blit(ground, 0, 0);
   [...realm.props.entries()].sort((a, b) => a[1].at.y - b[1].at.y).forEach(([i, { kind, at }]) => {
     const n = i % (KINDS[kind] ?? 1), art = scenery[n > 0 ? `${kind}_${n}` : kind]!;

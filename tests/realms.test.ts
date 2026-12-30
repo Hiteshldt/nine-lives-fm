@@ -14,6 +14,26 @@ describe.each(ORDER)('the realm "%s"', (id) => {
   const realm = realmOf(id);
   const reach = (w: World, to: Vec, near = 1.1): boolean => route(w.terrain, realm.start, to, near) !== null;
 
+  /** Every spot he can walk to from the start, to the nearest third of a tile. */
+  const walkable = (w: World): ((to: Vec, near: number) => boolean) => {
+    const fine = 3, across = realm.width * fine;
+    const seen = new Set<number>();
+    const queue = [Math.round(realm.start.y * fine) * across + Math.round(realm.start.x * fine)];
+    seen.add(queue[0]!);
+    for (let head = 0; head < queue.length; head++) {
+      for (const d of [1, -1, across, -across]) {
+        const i = queue[head]! + d;
+        if (seen.has(i) || blocked(w.terrain, { x: (i % across) / fine, y: Math.floor(i / across) / fine }, HERO.r)) continue;
+        seen.add(i);
+        queue.push(i);
+      }
+    }
+    return (to, near) => {
+      for (let y = Math.floor((to.y - near) * fine); y <= (to.y + near) * fine; y++) for (let x = Math.floor((to.x - near) * fine); x <= (to.x + near) * fine; x++) if (Math.hypot(x / fine - to.x, y / fine - to.y) <= near && seen.has(y * across + x)) return true;
+      return false;
+    };
+  };
+
   const gated = realm.gates.map((g) => g.room);
 
   it('has nothing standing inside something else or over the edge', () => {
@@ -38,8 +58,9 @@ describe.each(ORDER)('the realm "%s"', (id) => {
     openGates(w, gated);
     for (const c of w.cages) c.solid.on = false;
     const all = [...realm.posts, ...[...realm.people, ...realm.chests, ...realm.cages, ...realm.treats, ...realm.traps].map((q) => q.at), realm.boss.at, realm.exit];
-    for (const to of all) expect(reach(w, to), `${to.x},${to.y}`).toBe(true);
-    for (const f of realm.foes) expect(reach(w, f.at, 1.4), `${f.kind} at ${f.at.x},${f.at.y}`).toBe(true);
+    const canGet = walkable(w);
+    for (const to of all) expect(canGet(to, 1.1), `${to.x},${to.y}`).toBe(true);
+    for (const f of realm.foes) expect(canGet(f.at, 1.4), `${f.kind} at ${f.at.x},${f.at.y}`).toBe(true);
   });
 
   it('keeps each gate shut until its room is clear, with no way round', () => {

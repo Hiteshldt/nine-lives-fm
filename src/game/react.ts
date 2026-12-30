@@ -96,6 +96,7 @@ export function react(stage: Stage, e: SimEvent, w: World): void {
       stage.flash = 0.2;
       break;
     case 'post': fx.burst(e.at, 18, [0x9affb0, 0xffffff, 0xffe08a], { speed: 40, up: 70, gravity: -30, life: 1, sprite: 'star', add: true }); fx.show('stars', w.hero.at, { life: 0.8, scale: 1 }); fx.ripple(e.at, 3, 0x9affb0, 0.6); break;
+    case 'lit': fx.burst(e.at, 12, [0xffe08a, 0xffffff], { speed: 30, up: 60, gravity: -20, life: 0.9, lift: 20, sprite: 'star', add: true }); fx.show('ring', e.at, { life: 0.4, scale: 1.1, tint: 0xffe08a, lift: 18 }); break;
     case 'eat': fx.number(w.hero.at, `+${e.amount}`, 0x8af0a0, 2); fx.burst(w.hero.at, 12, [0x8af0a0, 0xffffff], { speed: 30, up: 50, gravity: -20, life: 0.8, sprite: 'star', add: true }); break;
     case 'level':
       stage.flash = 0.25;

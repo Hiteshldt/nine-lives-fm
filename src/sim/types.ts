@@ -106,6 +106,7 @@ export type SimEvent =
   | { type: 'vase'; at: Vec; count: number }
   | { type: 'chest'; at: Vec; gives: RealmDef['chests'][number]['gives'] }
   | { type: 'post'; at: Vec }
+  | { type: 'lit'; at: Vec }
   | { type: 'pick'; at: Vec; what: 'sardine' }
   | { type: 'treat'; at: Vec; count: number; of: number }
   | { type: 'clang'; at: Vec; angle: number }

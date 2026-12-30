@@ -183,13 +183,13 @@ function shoreMap(scene: Phaser.Scene, realm: RealmDef): string {
       if (column[0] !== Ground.none && !column.includes(Ground.bridge)) far[y * w + x] = 0;
     }
   }
-  for (const { kind, at } of realm.far) {
-    const [rx, ry] = BASES[kind];
-    for (let y = Math.floor((at.y - ry) * FINE); y < (at.y + ry) * FINE; y++) for (let x = Math.floor((at.x - rx) * FINE); x < (at.x + rx) * FINE; x++) if (((x / FINE - at.x) / rx) ** 2 + ((y / FINE - at.y) / ry) ** 2 < 1 && x >= 0 && y >= 0 && x < w && y < h) far[y * w + x] = 0;
-  }
   // How far straight down it is from the land to each spot, for reflections.
   const under = new Float32Array(w * h).fill(1);
   for (let x = 0; x < w; x++) for (let y = 0, n = 1e6; y < h; y++) { n = far[y * w + x] === 0 ? 0 : n + 1; under[y * w + x] = Math.min(1, n / (GLASS * FINE)); }
+  for (const { kind, at } of realm.far) {
+    const [rx, ry] = BASES[kind], cy = at.y - ry * 0.7;
+    for (let y = Math.floor((cy - ry) * FINE); y < (cy + ry) * FINE; y++) for (let x = Math.floor((at.x - rx) * FINE); x < (at.x + rx) * FINE; x++) if (((x / FINE - at.x) / rx) ** 2 + ((y / FINE - cy) / ry) ** 2 < 1 && x >= 0 && y >= 0 && x < w && y < h) far[y * w + x] = 0;
+  }
   const spread = (i: number, j: number, cost: number): void => { if (far[j]! + cost < far[i]!) far[i] = far[j]! + cost; };
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (x > 0) spread(i, i - 1, 1); if (y > 0) { spread(i, i - w, 1); if (x > 0) spread(i, i - w - 1, 1.41); if (x < w - 1) spread(i, i - w + 1, 1.41); } }
   for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x; if (x < w - 1) spread(i, i + 1, 1); if (y < h - 1) { spread(i, i + w, 1); if (x < w - 1) spread(i, i + w + 1, 1.41); if (x > 0) spread(i, i + w - 1, 1.41); } }

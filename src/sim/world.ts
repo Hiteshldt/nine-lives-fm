@@ -118,10 +118,52 @@ function bar(t: Terrain, from: Vec, to: Vec): Solid[] {
   return Array.from({ length: n + 1 }, (_, i) => addSolid(t, { x: lerp(from.x, to.x, i / n), y: lerp(from.y, to.y, i / n) }, 0.42));
 }
 
+/** How far he's got in a realm. Kept every time he passes a scratching post. */
+export interface Mark {
+  at: Vec;
+  hero: HeroSave;
+  /** Rooms with nobody left in them. */
+  cleared: number[];
+  /** Which of the realm's chests, golden sardines and cages are done, by number. */
+  chests: number[];
+  treats: number[];
+  cages: number[];
+  /** Scenes still to come. */
+  scenes: string[];
+  deeds: Deeds;
+}
+
+const numbers = <T>(list: readonly T[], done: (thing: T, i: number) => boolean): number[] => list.flatMap((thing, i) => (done(thing, i) ? [i] : []));
+
+export function markOf(w: World): Mark {
+  const rooms = [...new Set([...w.realm.foes.map((f) => f.room), ...(w.realm.duel ? [w.realm.duel.room] : [])])];
+  return structuredClone({
+    at: w.lastPost, hero: saveOf(w.hero), cleared: rooms.filter((r) => !w.waiting.has(r) && !w.foes.some((f) => f.room === r && f.hp > 0)),
+    chests: numbers(w.chests, (c) => c.open), treats: numbers(w.realm.treats, (t) => !w.treats.includes(t)), cages: numbers(w.cages, (c) => !c.solid.on), scenes: w.scenes.map((s) => s.id), deeds: w.deeds,
+  });
+}
+
+/** Puts a fresh realm back the way he left it. */
+function restore(w: World, m: Mark): void {
+  w.lastPost = w.realm.posts.find((p) => dist(p, m.at) < 0.1) ?? w.realm.start;
+  Object.assign(w.hero, { at: { x: w.lastPost.x, y: w.lastPost.y + 0.9 }, prev: { x: w.lastPost.x, y: w.lastPost.y + 0.9 } });
+  w.foes = w.foes.filter((f) => !m.cleared.includes(f.room));
+  for (const room of m.cleared) w.waiting.delete(room);
+  for (const g of w.gates) if (m.cleared.includes(g.room)) { g.open = true; for (const s of g.solids) s.on = false; }
+  for (const i of m.chests) w.chests[i]!.open = true;
+  for (const i of m.cages) w.cages[i]!.solid.on = false;
+  w.treats = w.treats.filter((_, i) => !m.treats.includes(i));
+  w.scenes = w.scenes.filter((s) => m.scenes.includes(s.id));
+  w.deeds = structuredClone(m.deeds);
+  w.time = m.deeds.seconds;
+}
+
 export interface WorldOptions {
   difficulty?: Difficulty;
   hero?: HeroSave;
   omens?: OmenKind[];
+  /** Carry on from here. Comes with its own idea of who he is, so `hero` is ignored. */
+  mark?: Mark | null;
   seed?: number;
 }
 
@@ -136,7 +178,7 @@ export function createWorld(realm: RealmDef, options: WorldOptions = {}): World 
   const omens = options.omens ?? [];
   const w: World = {
     realm, terrain, omens, difficulty: options.difficulty ?? 'alley', phase: 'playing', downFor: 0, tick: 0, time: 0,
-    hero: newHero(options.hero ?? newSave(), realm.start),
+    hero: newHero(options.mark?.hero ?? options.hero ?? newSave(), realm.start),
     foes: [], shots: [], zones: [], pickups: [],
     vases: realm.vases.map((at) => ({ at, solid: addSolid(terrain, at, 0.32) })),
     chests: realm.chests.map((c) => ({ at: c.at, open: false })),
@@ -210,6 +252,7 @@ export function createWorld(realm: RealmDef, options: WorldOptions = {}): World 
     for (const f of first.filter((f, i) => i % 4 === 1 && !f.champion)) w.foes.push(makeFoe(w, f.kind, slide(terrain, { x: f.at.x + 1.1, y: f.at.y + 0.7 }, 0.5), f.room, false));
   }
   w.foes.push(makeFoe(w, realm.boss.kind, realm.boss.at, 99, false));
+  if (options.mark) restore(w, options.mark);
   return w;
 }
 
@@ -304,6 +347,12 @@ function stepPlaces(w: World): void {
     w.gainXp(18);
   }
   if (w.bossDown) w.sinceBoss += DT;
+  // Going past one is enough to remember it. Using it is what heals.
+  const post = w.realm.posts.find((p) => p !== w.lastPost && dist(p, hero.at) < 3.2);
+  if (post && !w.foes.some((f) => f.awake && f.hp > 0 && dist(f.at, hero.at) < 9)) {
+    w.lastPost = post;
+    w.events.push({ type: 'lit', at: { ...post } });
+  }
   for (const [room, wave] of w.waiting) {
     if (w.foes.some((f) => f.room === room && f.hp > 0)) continue;
     if (w.realm.foes.some((f) => f.room === room && f.wave === wave + 1)) w.waiting.set(room, wave + 1);

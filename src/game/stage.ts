@@ -69,7 +69,8 @@ export class Stage extends Phaser.Scene {
   private corner = '';
   private casts = new Set<Phaser.GameObjects.Image>();
   private tall: Phaser.GameObjects.Image[] = [];
-  private far: { image: Phaser.GameObjects.Image; y: number; ride: number }[] = [];
+  /** Landmarks out at sea, and what the water makes of them. */
+  private far: { image: Phaser.GameObjects.Image; echo: Phaser.GameObjects.Image | null; y: number; ride: number }[] = [];
   private cages: { cage: Phaser.GameObjects.Image; kitten: Phaser.GameObjects.Image | null }[] = [];
   /** Actors in a scene, in world pixels, so scenery can get out of their way too. */
   extras: Vec[] = [];
@@ -81,6 +82,8 @@ export class Stage extends Phaser.Scene {
   private guide!: Guide;
   private arrow: { at: number; way: number | null } = { at: -1, way: null };
   private weather!: Weather;
+  /** How fast the floor is going, from 0 to 1. */
+  private speed = 0;
   /** How far along the road the light thinks he is. Catches up slowly, so it never jumps. */
   private hour = 0;
   private untilThunder = 6;
@@ -205,6 +208,7 @@ export class Stage extends Phaser.Scene {
     this.realm = realm;
     this.guide = new Guide(w);
     this.hour = 0;
+    this.speed = 0;
     this.arrow = { at: -1, way: null };
     this.weather = weatherAt(realm.id, 0);
     this.sun = this.mood.sun && { ...this.weather.sun };
@@ -217,7 +221,8 @@ export class Stage extends Phaser.Scene {
     this.light.resize(this.view.w, this.view.h);
     this.fx = new Fx(this);
 
-    this.far = realm.far.map(({ kind, at }) => ({ image: this.add.image(at.x * PX, at.y * PX, ATLAS, `far_${kind}`).setOrigin(0.5, 0.965).setDepth(-2 + at.y / 1000), y: at.y * PX, ride: ['ship', 'moonboat', 'whale'].includes(kind) ? 2.4 : 0 }));
+    const wet = this.textures.exists(`${realm.id}-mirror`);
+    this.far = realm.far.map(({ kind, at }) => ({ echo: wet ? this.add.image(at.x * PX, at.y * PX, ATLAS, `far_${kind}`).setOrigin(0.5, 0.035).setFlipY(true).setTint(0x5a94ac).setAlpha(0.42).setDepth(-2.2) : null, image: this.add.image(at.x * PX, at.y * PX, ATLAS, `far_${kind}`).setOrigin(0.5, 0.965).setDepth(-2 + at.y / 1000), y: at.y * PX, ride: ['ship', 'moonboat', 'whale'].includes(kind) ? 2.4 : 0 }));
     for (const [i, { kind, at }] of realm.props.entries()) {
       const n = i % (KINDS[kind] ?? 1);
       const frame = n > 0 ? `${kind}_${n}` : kind;
@@ -249,6 +254,9 @@ export class Stage extends Phaser.Scene {
     if (this.lens.quality < 2) this.grass.limit = 240;
     this.hero = new HeroView(this, this.sun);
     this.critters = new Critters(this, realm);
+    // Whoever he'd already let out before he stopped for the day.
+    for (const c of w.cages) if (!c.solid.on) this.follow(c.coat, w.hero.at);
+    if (w.hero.at.x !== realm.start.x) this.settle(w);
     this.drift = this.mood.drift.flatMap((of) => Array.from({ length: of.count }, (_, i) => ({ image: this.add.image(0, 0, ATLAS, of.sprite).setTint(of.tints[i % of.tints.length]!).setScale(of.size ?? 1).setBlendMode(of.add ? Phaser.BlendModes.ADD : Phaser.BlendModes.NORMAL).setDepth(DEPTH.effects - 0.5), of, x: Math.random() * 800, y: Math.random() * 500, seed: Math.random() * 9 })));
     this.snap(w.hero.at);
   }
@@ -322,6 +330,7 @@ export class Stage extends Phaser.Scene {
     const { scrollX, scrollY } = this.cameras.main;
 
     const t = this.clock;
+    this.ride(w, dt);
     this.sea?.draw(scrollX, scrollY, t, this.weather);
     this.sky?.draw(scrollX, scrollY, t, this.weather);
     this.drawFriends(w, alpha, dt);
@@ -406,6 +415,7 @@ export class Stage extends Phaser.Scene {
     this.fountains.forEach((f) => f.setFrame(`fountain_${Math.floor(this.clock * 8) % 4}`));
     w.realm.treats.forEach((t, i) => this.treats[i]!.setVisible(w.treats.includes(t)).setY(t.at.y * PX - 9 + Math.round(Math.sin(this.clock * 3 + i) * 2.4)));
     for (const f of this.far) f.image.setY(Math.round(f.y + Math.sin(this.clock * 1.1 + f.y) * f.ride)).setAngle(f.ride ? Math.sin(this.clock * 0.8 + f.y) * 1.6 : 0);
+    for (const f of this.far) f.echo?.setScale(1 + Math.sin(this.clock * 2.1 + f.y) * 0.012, 0.8 + Math.sin(this.clock * 1.3 + f.y) * 0.03);
     w.cages.forEach((c, i) => {
       const view = this.cages[i]!;
       if (view.kitten) view.kitten.setFrame(`kit_${c.coat}_sit_${Math.floor(this.clock * 3 + i) % 2}`).setFlipX(w.hero.at.x < c.at.x);
@@ -426,6 +436,17 @@ export class Stage extends Phaser.Scene {
       const hiding = hiders.some((f) => f.y < image.y - 3 && f.y > image.y - image.height && Math.abs(f.x - image.x) < image.width / 2 + 3);
       image.setAlpha(image.alpha + ((hiding ? 0.2 : 1) - image.alpha) * 0.16);
     }
+  }
+
+  /** Some floors are going somewhere. Everything else goes past. */
+  private ride(w: World, dt: number): void {
+    const here = w.realm.rides.find((r) => dist(r.at, w.hero.at) < 15 && w.gates.some((g) => g.room === r.room && !g.open));
+    this.speed += ((here ? 1 : 0) - this.speed) * Math.min(1, dt * 0.8);
+    if (this.speed < 0.01 || !this.sea) return;
+    this.sea.drift.x += 70 * this.speed * dt;
+    this.sea.drift.y += 10 * this.speed * dt;
+    const { scrollX, scrollY } = this.cameras.main;
+    if (Math.random() < dt * 26 * this.speed) this.fx.bit('dot', scrollX + this.view.w + 6, scrollY + Math.random() * this.view.h, { vx: -230 - Math.random() * 120, vy: -14, life: 2.2, tint: w.realm.id === 'below' ? 0x8affe8 : 0xffffff, alpha: 0.6, scale: 1 + Math.random() });
   }
 
   /** Crumb goes where the rules say. The kittens are only for show, so they go where he's been. */
@@ -460,6 +481,10 @@ export class Stage extends Phaser.Scene {
     this.untilThunder = 7 + Math.random() * 9;
     this.flash = Math.max(this.flash, 0.3);
     this.onNoise('thunder', w.hero.at);
+  }
+
+  get rain(): number {
+    return this.weather.rain;
   }
 
   /** Straight to the right time of day, for when he turns up somewhere new. */
@@ -532,7 +557,7 @@ export class Stage extends Phaser.Scene {
     this.shake = Math.max(0, this.shake - dt * 20);
     const along = (middle: number, seen: number, whole: number): number => (seen >= whole ? (whole - seen) / 2 : clamp(middle - seen / 2, 0, whole - seen));
     const jx = Math.sin(this.clock * 91) * this.shake * 0.6;
-    const jy = Math.cos(this.clock * 77) * this.shake * 0.6;
+    const jy = Math.cos(this.clock * 77) * this.shake * 0.6 + (this.calm ? 0 : Math.sin(this.clock * 1.5) * 2.5 * this.speed);
     this.cameras.main.setScroll(Math.round((along(this.look.x, vw, this.size.w) + jx) * zoom) / zoom, Math.round((along(this.look.y, vh, this.size.h) + jy) * zoom) / zoom);
   }
 

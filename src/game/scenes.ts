@@ -113,8 +113,9 @@ export function pile(stage: Stage, at: Vec, kittens: Coat[], sound: Cues['sound'
   const { sun } = stage;
   const [x, y] = [at.x * PX, at.y * PX];
   const crowd = ['crumb', ...kittens.map((c) => `kit_${c}`)].map((name, i, all) => {
-    const a = (i / all.length) * Math.PI * 2 + 0.5, ring = i % 2 ? 1.45 : 1;
-    return { who: new Follower(stage, name, { x: x + (i % 2 ? 230 : -230), y: y + 20 + (i % 5) * 16 }, sun), to: { x: x + Math.cos(a) * 34 * ring, y: y + 6 + Math.sin(a) * 15 * ring }, after: 0.4 + i * 0.32, down: false };
+    // Two rows of a half circle, so nobody lies on top of the hero.
+    const row = i % 2, n = Math.ceil((all.length - row) / 2), a = -0.3 + (n > 1 ? Math.floor(i / 2) / (n - 1) : 0.5) * (Math.PI + 0.6), reach = row ? 68 : 40;
+    return { who: new Follower(stage, name, { x: x + (i % 2 ? 230 : -230), y: y + 20 + (i % 5) * 16 }, sun), to: { x: x + Math.cos(a) * reach, y: y + 5 + Math.sin(a) * reach * 0.46 }, after: 0.4 + i * 0.32, down: false };
   });
   const her = stage.add.image(x + 230, y + 4, ATLAS, 'duchess_move_0').setOrigin(0.5, 38 / 44).setFlipX(true);
   let t = 0;
@@ -131,7 +132,7 @@ export function pile(stage: Stage, at: Vec, kittens: Coat[], sound: Cues['sound'
     }
     // She's only stopping for a minute.
     const k = Math.min(1, Math.max(0, (t - 1.6) / 3.2));
-    const [hx, moving] = [x + 230 - 178 * (1 - (1 - k) ** 1.6), k > 0 && k < 1];
+    const [hx, moving] = [x + 230 - 134 * (1 - (1 - k) ** 1.6), k > 0 && k < 1];
     her.setPosition(hx, y + 4).setDepth(DEPTH.standing(y + 4)).setFrame(moving ? `duchess_move_${Math.floor(t * 10) % 4}` : k < 1 ? 'duchess_move_0' : t < 6 ? `duchess_sit_${Math.floor(t * 2) % 2}` : 'duchess_stun_0');
   };
   stage.events.on('update', step);

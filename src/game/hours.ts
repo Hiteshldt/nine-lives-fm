@@ -57,9 +57,9 @@ const HOURS: Record<RealmId, Hour[]> = {
   ],
   // Dawn to bedtime. He is, after all, trying to sleep.
   above: [
-    { at: 0, ambient: 0xffdcd8, sun: { angle: -1.1, length: 0.8, alpha: 0.18 }, ray: { color: 0xffc0a0, power: 0.24 }, night: 0.2 },
-    { at: 0.2, ambient: 0xf6f2ff, sun: { angle: -0.2, length: 0.42, alpha: 0.18 }, ray: { color: 0xfff0c0, power: 0.14 }, night: 0 },
-    { at: 0.5, ambient: 0xffe2c8, sun: { angle: 0.95, length: 0.7, alpha: 0.2 }, ray: { color: 0xffc070, power: 0.28 }, night: 0.25 },
+    { at: 0, ambient: 0xf0ccd0, sun: { angle: -1.1, length: 0.8, alpha: 0.2 }, ray: { color: 0xffc0a0, power: 0.18 }, mist: { color: 0xffe0e0, power: 0.12 }, night: 0.2 },
+    { at: 0.2, ambient: 0xdcd8f4, sun: { angle: -0.2, length: 0.42, alpha: 0.22 }, ray: { color: 0xfff0c0, power: 0.08 }, mist: { color: 0xffffff, power: 0.08 }, night: 0 },
+    { at: 0.5, ambient: 0xf0d0b8, sun: { angle: 0.95, length: 0.7, alpha: 0.22 }, ray: { color: 0xffc070, power: 0.2 }, mist: { color: 0xffe8d0, power: 0.1 }, night: 0.25 },
     { at: 0.68, ambient: 0xe49cb4, sun: { angle: 1.2, length: 1, alpha: 0.18 }, ray: { color: 0xff7a9a, power: 0.2 }, night: 0.6, grade: { shade: [0.94, 0.8, 1.2], light: [1.08, 0.98, 1] } },
     { at: 0.84, ambient: 0x8080c8, fog: 0x4448a0, sun: { angle: -0.8, length: 0.6, alpha: 0.12 }, ray: { color: 0x9ad0ff, power: 0.12 }, mist: { color: 0x7a80e0, power: 0.16 }, night: 1, grade: { bloom: 0.8, edge: 0.5 } },
     { at: 1, ambient: 0x7078c4, fog: 0x3c4498, sun: { angle: -0.7, length: 0.55, alpha: 0.14 }, ray: { color: 0xa0ffe0, power: 0.13 }, mist: { color: 0x6a80e0, power: 0.16 }, night: 1, grade: { shade: [0.86, 0.9, 1.22], light: [1.02, 1.02, 1.08], bloom: 0.9, edge: 0.55 } },

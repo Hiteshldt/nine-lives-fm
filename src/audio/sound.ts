@@ -71,6 +71,9 @@ export class Sound {
   private place: RealmId | null = null;
   private air: { name: string; source: AudioBufferSourceNode; gain: GainNode } | null = null;
   private purr: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private rain: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private rainComing = false;
+  private wet = 0;
   private readonly loops = new Map<string, Promise<AudioBuffer>>();
   private heat = 0;
   private hushed = false;
@@ -161,7 +164,7 @@ export class Sound {
 
   /** A boss brings their own band. */
   boss(kind: BossKind): void {
-    this.cue([kind === 'duchess' ? 'maureen' : kind]);
+    this.cue([kind]);
   }
 
   silence(): void {
@@ -264,6 +267,20 @@ export class Sound {
     // Somewhere else by the time it arrived.
     if (this.air !== null || !this.place || PLACES[this.place].air !== name) started.source.stop();
     else this.air = { name, ...started };
+  }
+
+  /** How hard it's raining, from 0 to 1. */
+  setRain(amount: number): void {
+    const { context } = this;
+    if (!context) return;
+    if (amount > 0.05 && !this.rain && !this.rainComing) {
+      this.rainComing = true;
+      void this.startLoop('air_rain', 0).then((r) => { this.rain = r; }).catch(() => {}).finally(() => { this.rainComing = false; });
+    }
+    if (this.rain && Math.abs(amount - this.wet) > 0.02) {
+      this.wet = amount;
+      this.rain.gain.gain.setTargetAtTime(amount * 0.8, context.currentTime, 0.6);
+    }
   }
 
   /** He purrs in his sleep. */
@@ -384,6 +401,7 @@ export class Sound {
       case 'chest': this.play('chest', { gain: 0.8 }); this.play('riches', { gain: 0.6, delay: 0.2 }); this.play('level', { gain: 0.6, delay: 0.3 }); break;
       case 'treat': this.play('gold', { gain: 0.8 }); this.play('bell', { gain: 0.6, delay: 0.1 }); this.play('meow', { gain: 0.4, delay: 0.25 }); break;
       case 'post': this.play('scratch', { gain: 0.7 }); this.play('bell', { gain: 0.6, delay: 0.15 }); break;
+      case 'lit': this.play('bell', { gain: 0.5, rate: 1.3 }); break;
       case 'pick': this.play('pick', { gain: 0.7 }); break;
       case 'eat': this.play('eat', { gain: 0.8 }); if (Math.random() < 0.25) this.play('burp', { gain: 0.5, delay: 0.7, rate: 1.5 }); break;
       case 'swap': this.play('stab', { gain: 0.35 }); break;

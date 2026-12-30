@@ -1,7 +1,7 @@
 import type { Sound } from './audio/sound.ts';
 import { ORDER, realmOf } from './content/realms.ts';
 import { PLAYS } from './content/plays.ts';
-import { BOSSES_SAY, CHATS, REMARKS, type Speaker } from './content/story.ts';
+import { BOSSES_SAY, CHATS, REMARKS, REMATCH, type Speaker } from './content/story.ts';
 import { writtenVerse } from './content/verses.ts';
 import { Director } from './game/director.ts';
 import { hitStop } from './game/react.ts';
@@ -15,7 +15,7 @@ import { angleTo, dist } from './sim/geometry.ts';
 import { newSave, type HeroSave } from './sim/hero.ts';
 import { DT, HERO } from './sim/tuning.ts';
 import type { BossKind, Difficulty, OmenKind, RealmId, SimEvent, Vec } from './sim/types.ts';
-import { bossOf, createWorld, LAST_WORDS, offerGifts, saveOf, step, takeGift, type World } from './sim/world.ts';
+import { bossOf, createWorld, LAST_WORDS, markOf, offerGifts, saveOf, step, takeGift, type Mark, type World } from './sim/world.ts';
 import type { Totals, Ui } from './ui/ui.ts';
 
 const SAVE_KEY = 'tuna-save-3';
@@ -29,6 +29,8 @@ interface Journey {
   hero: HeroSave;
   omens: OmenKind[];
   totals: Totals;
+  /** How far he's got in this realm, if he's passed a scratching post. */
+  mark: Mark | null;
 }
 
 interface Parts {
@@ -67,7 +69,7 @@ export class Session {
 
   constructor(parts: Parts) {
     this.p = parts;
-    this.journey = { difficulty: 'alley', realm: 'ruins', hero: newSave(), omens: [], totals: freshTotals() };
+    this.journey = { difficulty: 'alley', realm: 'ruins', hero: newSave(), omens: [], totals: freshTotals(), mark: null };
     this.world = this.newWorld();
     const { stage, ui, sound, controls } = parts;
     stage.build(this.world);
@@ -94,8 +96,8 @@ export class Session {
   }
 
   private newWorld(): World {
-    const { realm, difficulty, hero, omens } = this.journey;
-    return createWorld(realmOf(realm), { difficulty, hero, omens, seed: Math.floor(Math.random() * 1e9) });
+    const { realm, difficulty, hero, omens, mark } = this.journey;
+    return createWorld(realmOf(realm), { difficulty, hero, omens, mark, seed: Math.floor(Math.random() * 1e9) });
   }
 
   private setMode(mode: Session['mode']): void {
@@ -108,6 +110,7 @@ export class Session {
 
   private title(): void {
     this.setMode('title');
+    this.p.sound.setRain(0);
     this.p.sound.setHeat(0);
     this.p.sound.enter('ruins');
     const saved = this.load();
@@ -115,7 +118,7 @@ export class Session {
       difficulty: saved?.difficulty ?? this.journey.difficulty,
       canContinue: saved ? ORDER.indexOf(saved.realm) + 1 : null,
       onStart: (difficulty) => {
-        this.journey = { difficulty, realm: 'ruins', hero: newSave(), omens: [], totals: freshTotals() };
+        this.journey = { difficulty, realm: 'ruins', hero: newSave(), omens: [], totals: freshTotals(), mark: null };
         this.said.clear();
         void this.enter(true);
       },
@@ -141,7 +144,7 @@ export class Session {
     this.busy = true;
     const { stage, ui, sound } = this.p;
     const { realm } = this.journey;
-    if (realm !== 'ruins') localStorage.setItem(SAVE_KEY, JSON.stringify(this.journey));
+    if (realm !== 'ruins') this.keep();
     await stage.fetch(realm);
     this.busy = false;
     this.world = this.newWorld();
@@ -151,11 +154,12 @@ export class Session {
     this.spare = 0;
     this.pace = 1;
     stage.build(this.world);
+    sound.setRain(0);
     sound.setHeat(0);
     sound.enter(realm);
     const { start } = this.world.realm;
     const begin = (): void => {
-      Object.assign(this.world.hero, { at: { ...start }, prev: { ...start } });
+      if (opening) Object.assign(this.world.hero, { at: { ...start }, prev: { ...start } });
       this.focus = null;
       this.resume();
       ui.arrive(realm);
@@ -179,6 +183,10 @@ export class Session {
     }
     begin();
     void stage.eye(true, 0.8);
+  }
+
+  private keep(): void {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(this.journey));
   }
 
   private resume(): void {
@@ -257,7 +265,7 @@ export class Session {
       if (this.busy) return;
       sound.page();
       const next = ORDER[ORDER.indexOf(this.journey.realm) + 1]!;
-      this.journey = { ...this.journey, realm: next, hero: { ...saveOf(this.world.hero), lives: HERO.lives }, omens: verse.omens.map((o) => o.kind) };
+      this.journey = { ...this.journey, realm: next, hero: { ...saveOf(this.world.hero), lives: HERO.lives }, omens: verse.omens.map((o) => o.kind), mark: null };
       void this.enter();
     });
   }
@@ -267,8 +275,8 @@ export class Session {
     const { stage, ui, sound } = this.p;
     this.count();
     localStorage.removeItem(SAVE_KEY);
-    const beam = new Sunbeam(stage, { x: at.x, y: at.y + 0.5 }, 1.6, 2);
-    const leave = pile(stage, { x: at.x, y: at.y + 0.7 }, this.world.hero.freed, (name, gain = 0.5, rate = 1) => sound.play(name, { gain, rate }));
+    const beam = new Sunbeam(stage, { x: at.x, y: at.y + 0.5 }, 1.6, 0.7);
+    const leave = pile(stage, { x: at.x, y: at.y + 0.3 }, this.world.hero.freed, (name, gain = 0.5, rate = 1) => sound.play(name, { gain, rate }));
     stage.shade = 0xa898c8;
     sound.play('level', { gain: 0.8, rate: 0.8 });
     sound.setPurr(true);
@@ -330,6 +338,7 @@ export class Session {
     sound.setHeat(boss?.awake && boss.hp > 0 ? 2 : fighting ? 1 : 0);
     ui.update(world, world.prompt ? stage.toPage(world.prompt.at, 44) : null, boss?.awake && boss.hp > 0 ? boss : null);
     if (world.time > 9) ui.hint(false);
+    sound.setRain(stage.rain);
   }
 
   /** Puts on one of the little plays along the way. */
@@ -389,7 +398,9 @@ export class Session {
     this.setMode('menu');
     this.p.sound.silence();
     this.p.ui.showOver(() => {
+      // Nine more, from the last post he passed.
       this.journey.hero.lives = HERO.lives;
+      if (this.journey.mark) this.journey.mark.hero.lives = HERO.lives;
       void this.enter();
     }, () => this.title());
   }
@@ -416,6 +427,10 @@ export class Session {
         this.pace = 0.3;
         if (e.livesLeft === 1) ui.remark(REMARKS.last);
         break;
+      case 'lit': case 'post':
+        this.journey.mark = markOf(world);
+        this.keep();
+        break;
       case 'talk': {
         const lines = CHATS[e.id]!;
         const n = this.chats[e.id] ?? 0;
@@ -428,14 +443,15 @@ export class Session {
       case 'bossWake': {
         const boss = bossOf(world)!;
         const { name, before } = BOSSES_SAY[e.kind];
-        if (this.said.has(`met-${e.kind}`)) {
+        const met = `met-${e.kind}-${world.realm.id}`;
+        if (this.said.has(met)) {
           ui.bossCard(name);
           break;
         }
-        this.said.add(`met-${e.kind}`);
+        this.said.add(met);
         this.focus = { ...boss.at };
         this.setMode('scene');
-        ui.strip(before, (who) => this.over(who), () => {
+        ui.strip(e.kind === 'duchess' && world.realm.id === 'forge' ? REMATCH : before, (who) => this.over(who), () => {
           this.focus = null;
           this.resume();
           ui.bossCard(name);

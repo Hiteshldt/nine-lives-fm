@@ -6,7 +6,7 @@ import { newSave } from '../src/sim/hero.ts';
 import { addSolid } from '../src/sim/terrain.ts';
 import { DT, FOES, HERO, TRAPS, WEAPONS } from '../src/sim/tuning.ts';
 import { NO_INPUT, type FoeKind, type InputFrame, type RealmDef, type SimEvent, type WeaponId } from '../src/sim/types.ts';
-import { createWorld, offerGifts, saveOf, step, takeGift, type World } from '../src/sim/world.ts';
+import { createWorld, markOf, offerGifts, saveOf, step, takeGift, type World } from '../src/sim/world.ts';
 
 const [WIDE, HIGH] = [80, 70];
 /** A flat field with nothing in it. The boss is a long way off, minding his own business. */
@@ -261,6 +261,53 @@ describe('the road', () => {
     wait(1);
     expect(seen.filter((e) => e.type === 'scene')).toEqual([{ type: 'scene', id: 'crumb' }]);
     expect(w.foes[0]!.awake).toBe(true);
+  });
+});
+
+describe('a scratching post', () => {
+  const parts: Partial<RealmDef> = {
+    posts: [spot(3)], treats: [{ at: spot(-3), room: 1 }, { at: spot(-9), room: 1 }], cages: [{ at: spot(0, 9), room: 1, coat: 'black' }], chests: [{ at: spot(0, -9), room: 1, gives: { weapon: 'pan' } }],
+    foes: [{ kind: 'pot', at: spot(20), room: 2, wave: 1 }, { kind: 'pot', at: spot(20), room: 2, wave: 2 }, { kind: 'pot', at: spot(20, 9), room: 3, wave: 1 }, { kind: 'pot', at: spot(20, 9), room: 3, wave: 2 }],
+    gates: [{ room: 2, from: spot(24, -4), to: spot(24, 4) }, { room: 3, from: spot(28, -4), to: spot(28, 4) }], scenes: [{ id: 'rival', at: spot(30), r: 2, room: 9 }],
+  };
+
+  it('remembers him as he goes past, and brings him back with everything he had done', () => {
+    const { w, seen, wait } = stageIn(parts);
+    for (let i = 0; i < 2; i++) { for (const f of w.foes) if (f.room === 2) f.hp = 0; wait(0.1); }
+    for (const f of w.foes) if (f.room === 3) f.hp = 0;
+    wait(0.1);
+    Object.assign(w.hero.at, spot(-3));
+    wait(0.1);
+    w.cages[0]!.solid.on = false;
+    w.hero.freed.push('black');
+    w.chests[0]!.open = true;
+    w.hero.level = 7;
+    Object.assign(w.hero.at, spot(1.5));
+    wait(0.1);
+    expect(seen.filter((e) => e.type === 'lit').length).toBeGreaterThan(0);
+
+    // Through text and back, because that's how it's kept.
+    const back = createWorld({ ...FIELD, ...parts }, { seed: 9, mark: JSON.parse(JSON.stringify(markOf(w))) });
+    expect(dist(back.hero.at, w.realm.posts[0]!)).toBeLessThan(1.5);
+    expect(back.lastPost).toBe(back.realm.posts[0]);
+    expect(back.hero).toMatchObject({ level: 7, treats: 1, freed: ['black'] });
+    expect(back.gates.map((g) => g.open)).toEqual([true, false]);
+    expect(back.foes.filter((f) => f.room === 2)).toHaveLength(0);
+    // Half a fight doesn't count.
+    expect(back.foes.filter((f) => f.room === 3)).toHaveLength(1);
+    expect(back.waiting).toEqual(new Map([[3, 2]]));
+    expect(back.treats).toHaveLength(1);
+    expect(back.cages[0]!.solid.on).toBe(false);
+    expect(back.chests[0]!.open).toBe(true);
+    expect(back.scenes).toHaveLength(1);
+    expect(back.time).toBeCloseTo(w.time);
+  });
+
+  it('does not count while something is after him', () => {
+    const { w, wait } = stageIn({ posts: [spot(3)], foes: [{ kind: 'statue', at: spot(-4), room: 1, wave: 1 }] });
+    Object.assign(w.foes[0]!, { awake: true, mode: 'recover', t: 99 });
+    wait(0.2, { x: 1 });
+    expect(w.lastPost).toBe(w.realm.start);
   });
 });
 

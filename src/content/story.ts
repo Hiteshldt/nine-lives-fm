@@ -16,6 +16,9 @@ export const BOSSES_SAY: Record<BossKind, { name: string; before: Beat[]; after:
   bronton: { name: 'Bronton', before: [['boss', 'Shh. Reading.'], ['tuna', 'Meow.'], ['boss', 'NO CATS!', 'loud']], after: [['boss', 'Enough! Ow. My back.'], ['boss', '...I cannot move.']] },
 };
 
+/** What she says the second time. */
+export const REMATCH: Beat[] = [['boss', 'Are you FOLLOWING me?', 'loud'], ['tuna', 'Meow.'], ['boss', 'Nobody follows me.']];
+
 export const CHATS: Record<string, string[]> = {
   phyllis: ['Mind my soup bowl.', 'Bring back milk.'],
   sharon: ['Mind the gap.', 'No running.'],

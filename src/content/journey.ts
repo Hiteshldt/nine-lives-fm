@@ -175,6 +175,8 @@ export function lay(j: Journey): RealmDef {
           // Not on top of each other, and not breathing down his neck as he walks in.
           if (!free(q, f.champion ? 1.2 : 0.55) || taken.some((t) => dist(t, q) < (tries < 200 ? 1.7 : 1))) continue;
           if (entry && tries < 200 && dist(q, { x: m.x + ((entry.x - m.x) / dist(entry, m)) * p.size[0], y: m.y + ((entry.y - m.y) / dist(entry, m)) * p.size[1] }) < 5) continue;
+          // Nor waiting beside the post he might wake up at.
+          if (p.post && tries < 200 && dist(q, spot(i, p.post)) < 5.5) continue;
           taken.push(q);
           out.foes.push({ ...f, at: q, room: i + 1, wave: wave + 1 });
           break;
