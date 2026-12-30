@@ -126,7 +126,7 @@ export class Ui {
 
   // ---- bubbles
 
-  /** Keeps every bubble over the head it belongs to. Called once a frame. */
+  /** Keeps every bubble over the head it belongs to, and always on the page. Called once a frame. */
   frame(): void {
     const now = performance.now();
     this.live = this.live.filter((b) => {
@@ -134,7 +134,7 @@ export class Ui {
       const { x, y } = b.at();
       const { offsetWidth, offsetHeight } = b.node.firstElementChild as HTMLElement;
       const [half, bars] = [offsetWidth / 2 + 8, this.root.dataset['screen'] === 'scene' ? innerHeight * 0.09 : 0];
-      b.node.style.transform = `translate(${Math.round(Math.min(innerWidth - half, Math.max(half, x)))}px, ${Math.round(Math.max(offsetHeight + 26 + bars, y))}px)`;
+      b.node.style.transform = `translate(${Math.round(Math.min(innerWidth - half, Math.max(half, x)))}px, ${Math.round(Math.min(innerHeight - bars - 26, Math.max(offsetHeight + 26 + bars, y)))}px)`;
       return true;
     });
   }

@@ -24,7 +24,7 @@ Wrath of Tuna: an epic about a nap
 
 ### Summary
 
-The gods stole a cat's sunbeam. He wants it back. A funny action RPG in your browser: fight sulking pots, a lost Minotaur and a god who is up past his bedtime, armed with a letter opener and the Herring of Truth, while a Greek chorus narrates every mistake.
+The gods stole a cat's sunbeam. He wants it back. A funny action RPG in your browser: five worlds, sulking pots, a lost Minotaur, Medusa in hair rollers and a god who is up past his bedtime. You are armed with a letter opener, a frying pan and the Herring of Truth.
 
 ### Long description
 
@@ -32,9 +32,9 @@ The event form doesn't list this field, but the general rules ask for 100 words 
 
 Epics are usually about honour. This one is about a nap. Tuna is a temple cat who has slept in the same sunbeam for nine years. One morning the gods take it to use as a reading light, and he goes to get it back.
 
-Wrath of Tuna is a top-down action RPG that runs in a browser tab, free and with no login. You fight through three realms with combos, dodges and four very different weapons, choose gifts as you level up, and meet three bosses who each defeat themselves a little.
+Wrath of Tuna is a top-down action RPG that runs in a browser tab, free and with no login. You fight through five worlds with combos, dodges and five very different weapons, choose gifts as you level up, and meet five bosses who each defeat themselves a little. The story is acted out in pictures, with very few words.
 
-After each realm, a Greek chorus sings about what you actually did and names omens that change the next one. The code, art, sound and tests were made with AI coding tools, and the full log is in the repo. This is an early version, and we are still building.
+After each realm, a Greek chorus sings about what you actually did and names omens that change the next one. The code, art, shaders and tests were made with AI coding tools, and the full log is in the repo. Music, recorded sounds and some effects are public-domain packs, all credited. This is an early version, and we are still building.
 
 ### Technologies
 
@@ -53,7 +53,9 @@ The gods stole a cat's sunbeam. He wants it back. A funny action RPG that runs i
 Play it free, no login: https://nine-lives-fm.vercel.app
 Code and AI log: https://github.com/Hiteshldt/nine-lives-fm
 
-Made for the Ultimate AI Game Hackathon. This is real gameplay, cut from one run and played by the project's scripted player.
+Made for the Ultimate AI Game Hackathon. This is real gameplay, cut down and played by the project's scripted player.
+
+Music and sounds are public domain (CC0). Full credits: https://github.com/Hiteshldt/nine-lives-fm/blob/main/docs/ASSETS.md
 
 ## Before pressing submit
 
@@ -66,6 +68,6 @@ Made for the Ultimate AI Game Hackathon. This is real gameplay, cut from one run
 Each of these changes what the form can say, so update it when they're done.
 
 - An AI writer for the Chorus
-- Recorded voices and music
+- Recorded voices
 - Testing on real phones, and in Safari and Firefox
 - A longer video with a voice explaining how it was built

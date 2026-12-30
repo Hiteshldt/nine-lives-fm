@@ -37,7 +37,7 @@ export function react(stage: Stage, e: SimEvent, w: World): void {
       fx.ripple(e.at, 3, SLASH[e.weapon][1], 0.4);
       stage.grass.mow(e.at, 0, 3, Math.PI);
       if (e.weapon === 'opener') for (let i = 0; i < 7; i++) stage.time.delayedCall(i * 120, () => { fx.slash(w.hero.at, i * 1.9, 2.4, 2.6, SLASH.opener, 1, 0.24); fx.show('whirl', w.hero.at, { life: 0.3, scale: 1.5 + i * 0.05 }); });
-      if (e.weapon === 'herring') { fx.show('burst', e.at, { life: 0.5, scale: 1.5, tint: 0x9adfff }); fx.show('cross', e.at, { life: 0.4, scale: 1.6 }); }
+      if (e.weapon === 'herring') { fx.show('ice', e.at, { life: 0.5, scale: 1.5, tint: 0x9adfff }); fx.show('cross', e.at, { life: 0.4, scale: 1.6 }); fx.ripple(e.at, 4.6, 0xa8e4f4, 0.45); }
       if (e.weapon === 'pan') fx.show('whirl', e.at, { life: 0.5, scale: 2.4, tint: 0xffa050 });
       if (e.weapon === 'fork') fx.show('stars', e.at, { life: 0.5, scale: 1.4, tint: 0xffe45c });
       break;
@@ -162,15 +162,16 @@ function boom(stage: Stage, at: Vec, look: ZoneLook, r: number, mine: boolean): 
 function bossDown(stage: Stage, at: Vec, kind: BossKind): void {
   const { fx, lens } = stage;
   stage.jolt(14);
-  stage.flash = 0.7;
+  // It happens in slow motion, so a little flash goes a long way.
+  stage.flash = 0.22;
   lens.kick(0.12, 2);
   lens.wave(at.x * PX, at.y * PX - 20, 22 * PX, 16, 1.3);
-  fx.show('nova', at, { life: 1.2, scale: 3.4, lift: 36 });
+  fx.show('nova', at, { life: 0.7, scale: 1.9, lift: 36, alpha: 0.7 });
   for (let i = 0; i < 8; i++) {
     stage.time.delayedCall(i * 150, () => {
       const spot = { x: at.x + (Math.random() - 0.5) * 3.6, y: at.y + (Math.random() - 0.5) * 2 };
-      fx.show(i % 2 ? 'blast' : 'stars', spot, { life: 0.7, scale: 1 + Math.random() * 0.6, lift: 40, add: i % 2 === 0 });
-      fx.burst(spot, 20, [0xffe08a, 0xffffff, 0xff9a4a], { speed: 170, up: 90, life: 1.2, sprite: ['star', 'puff_2'], add: true });
+      fx.show(i % 2 ? 'blast' : 'stars', spot, { life: 0.7, scale: 0.8 + Math.random() * 0.4, lift: 40, add: i % 2 === 0, alpha: 0.85 });
+      fx.burst(spot, 14, [0xffe08a, 0xffffff, 0xff9a4a], { speed: 170, up: 90, life: 1.2, sprite: ['star', 'puff_2'] });
       lens.wave(spot.x * PX, spot.y * PX, 5 * PX, 5);
       stage.jolt(6);
     });

@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ORDER, realmOf } from '../src/content/realms.ts';
 import type { HeroSave } from '../src/sim/hero.ts';
 import type { Difficulty } from '../src/sim/types.ts';
 import { createWorld, saveOf } from '../src/sim/world.ts';
 import { playRealm } from '../tools/bot/bot.ts';
+
+// Five worlds from start to finish takes a while on a slow or busy machine.
+vi.setConfig({ testTimeout: 90_000 });
 
 /** Plays the whole story once. Returns how it went, or null if the bot ran out of lives. */
 function story(difficulty: Difficulty, skill: number, seed: number): { deaths: number; hits: number; hero: HeroSave } | null {

@@ -85,7 +85,6 @@ export const EFFECTS: Record<string, Clip[]> = {
   oaf: [['creatures', 'troll_02.ogg', { rate: 0.8 }], ['creatures', 'grunt_02.ogg', { rate: 0.8 }]],
   snore: [['creatures', 'snore.ogg', { rate: 0.6 }]],
   dizzy: [['hundred', 'spring_01.ogg'], ['hundred', 'spring_02.ogg']],
-  down: [['creatures', 'hurt_02.ogg'], ['creatures', 'hurt_05.ogg'], ['creatures', 'hurt_01.ogg']],
   pop: [['hundred', 'plop_01.ogg'], ['hundred', 'plop_02.ogg']],
   hurt: [['mew', '', { rate: 1.25 }], ['mew', '', { rate: 1.1 }]],
   die: [['hungry', '', { rate: 0.8 }]],
@@ -106,7 +105,6 @@ export const EFFECTS: Record<string, Clip[]> = {
   scratch: [['breaking', 'bfh1_wood_breaking_01.ogg', { rate: 1.2 }]],
   page: [['rpg', 'book_01.ogg']],
   portal: [['teleport', '']],
-  step: [['hundred2', 'sfx100v2_footstep_01.ogg'], ['hundred2', 'sfx100v2_footstep_02.ogg']],
 };
 
 /** Long things, one file each. `to` cuts them short, and `gain` evens them out. */

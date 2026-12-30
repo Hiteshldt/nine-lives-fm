@@ -125,7 +125,7 @@ OpenAI Codex using GPT-6 inspected the live game in portrait and landscape, wrot
 - Redrew the walking, running, jumping, resting and hiding animations for Tuna and the patrol, barking and sniffing poses for Gravy. Both actors have shared foot anchors between the generator and renderer. Enlarged the sprites, kept the silhouettes above the night tint and moved the lamp digits behind the actors.
 - Reworked the boat landing, shops, trees, fences, gates, plants, pond, greenhouse, foreground roofs, sensor lamps and TVs. Green landing previews come from the same pounce calculation used during play. The objective marker switches from the aerial to the boat on pickup. The optional `?play` link waits on the dock for input.
 - Played the garden route from the dock through the aerial theft and escape to the written broadcast. Tested noise alerts, hiding and leaving a box in the production preview. Found and fixed overlaps involving the jump guide, sensor labels, the prize TV and nearby scenery. Reworded the box hint after seeing it linger while hidden. Checked portrait and desktop layouts using keyboard input. Physical touchscreen play remains unverified.
-- Added the [sprite preview](docs/cast.png) generated from the same sprites packed into the game. The production build and 69 tests passed. Stage 1 remains a single playable night with placeholder sound and written bulletins. No external generation services, paid credits, publication or deployment were used for this pass.
+- Added the sprite preview generated from the same sprites packed into the game. The production build and 69 tests passed. Stage 1 remains a single playable night with placeholder sound and written bulletins. No external generation services, paid credits, publication or deployment were used for this pass.
 
 ## 30 December 2026 · Collisions and street readability
 
@@ -204,7 +204,32 @@ Claude Code with Claude Opus 5.6:
 
 - **Checked for secrets** in every file of every commit, branch and tag. Found no keys, tokens or private details.
 - **Made the deck**, [docs/deck.pdf](docs/deck.pdf): six slides using the game's own art and screenshots.
-- **Recorded the gameplay video** in Chrome with the game's own sound. The scripted player in `tools/bot` plays. The slow parts between scenes are cut and captions were added. No video or audio service was used.
+- **Recorded a gameplay video** in Chrome with the game's own sound, played by the scripted player in `tools/bot`. No video or audio service was used.
+- Remade both after the bigger version below.
 - **Fixed what the recording showed.** The title menu overlapped the logo on short laptop screens and covered the cat on phones held upright. The "Q" key hint was unreadable.
 
 Hitesh uploads the video and submits the form himself.
+
+## 30 December 2026 · Bigger, brighter, louder, quieter
+
+> use better stock sound from itnernet, better free sound pls, visualy need to be much better, much better graphics, visually stunning, effects, bigger maps, bigger levels, less text pls, everywhr,e pls use less text as possible and more visuals, as much posisble, more level, nad mor ething needs to add, lookout in the inernet for assetspacks, soundpacks, sound effects, ideas, open code for effects and sources adn add those
+
+Claude Code with Claude Opus 5.6:
+
+- **Checked the rules first.** The event says to use only assets you made, generated or have the rights to. Only CC0 packs were used, so they can sit in a public repo. All 34 pages were checked for licence and author, and are listed in [docs/ASSETS.md](docs/ASSETS.md).
+- **Sound.** Replaced every browser-made beep with 116 recorded clips, 14 pieces of music and some background air. The AI can't hear, so it chose by description, length, loudness and brightness, and measured the finished mix. A person should listen to it.
+- **Picture.** New shaders for water, lava, mist and cloud, sunbeams, bloom, shockwaves, heat haze and colour. Grass that sways, parts and can be mown. The engine's own guide was the reference, and no shader code was copied.
+- **More game.** Five worlds instead of three, each with about twice the ground. Four new monsters, two new bosses, a fifth weapon, two relics, traps and hidden golden sardines.
+- **Fewer words.** The dialogue boxes are gone. The opening is a silent scene, characters get short speech bubbles, and menus are mostly pictures.
+
+| Found by | Problem | Fix |
+|---|---|---|
+| Comparing file sizes | Five music downloads had been cut short | Fetched again before use |
+| Scripted fighter | Late bosses fell in 10 to 15 seconds | Tougher bosses, slower rage, harder later worlds |
+| Pictures from Chrome | Big explosions hid the boss that made them | Dust round the rim instead |
+| Pictures from Chrome | Foam drawn in solid blocks under bridges | Water now runs underneath |
+| Blocking all sound files | Failed downloads raised errors | The game stays quiet and carries on |
+| Watching the recorded video | Tuna's "Meow." was off the bottom of the screen in boss scenes | Bubbles always stay on the page |
+| Watching the recorded video | Beating a boss whited out the screen for two seconds | A softer flash |
+
+The scripted player finished all five worlds in Chrome with no errors, on easy and normal. It loses on Lion about two times in three, always to Bronton. The game held 60 frames a second at 3024x1720, and on a laptop-sized screen with the processor slowed four times. It also ran without errors at 60 frames a second in WebKit, the engine Safari uses. Firefox and real phones haven't been tested. 82 tests pass. No person has played this version yet.

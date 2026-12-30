@@ -42,8 +42,6 @@ export class Sky {
   private readonly image: Phaser.GameObjects.Image;
   private scroll = { x: 0, y: 0 };
   private time = 0;
-  /** Turned right down for a moment when somebody steals the sunshine. */
-  strength = 1;
 
   constructor(scene: Phaser.Scene, id: RealmId, width: number, height: number) {
     const [w, h] = [Math.ceil(width) + 2, Math.ceil(height) + 2];
@@ -54,7 +52,7 @@ export class Sky {
         set('uTime', this.time);
         set('uScroll', [this.scroll.x, this.scroll.y]);
         set('uView', [w, h]);
-        set('uRay', rgb(ray.color).map((v) => v * ray.power * this.strength));
+        set('uRay', rgb(ray.color).map((v) => v * ray.power));
         set('uCloud', cloud);
         set('uMist', mist.power);
         set('uMistColor', rgb(mist.color).map((v) => v * 0.8));

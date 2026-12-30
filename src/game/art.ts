@@ -77,7 +77,7 @@ export const MOODS: Record<RealmId, Mood> = {
     grass: [1, 0.04], grade: { shade: [0.92, 0.86, 1.14], light: [1.04, 1.04, 1.02], color: 1.16, edge: 0.62, haze: 0, bloom: 1 },
   },
   forge: {
-    ambient: 0xa87478, fog: 0x54303c, hero: 0xffe4c8, sun: null,
+    ambient: 0xc08c8a, fog: 0x5e3842, hero: 0xffe4c8, sun: null,
     sky: { ray: { color: 0xff7a2c, power: 0.13 }, cloud: 0.12, mist: { color: 0x7a3a2c, power: 0.3 } },
     drift: [{ sprite: 'puff_3', tints: [0xff7a2c, 0xffd04a, 0xff5a3c], vx: 9, vy: -34, count: 50, add: true }, { sprite: 'dot', tints: [0x8a7a80, 0x5a4a54], vx: 12, vy: 10, count: 30, size: 2 }],
     grass: [0.8, 0.04], grade: { shade: [1.02, 0.82, 0.98], light: [1.1, 1, 0.88], color: 1.2, edge: 0.58, haze: 1.2, bloom: 0.9 },

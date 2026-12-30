@@ -256,7 +256,7 @@ export class Stage extends Phaser.Scene {
     if (moving && Math.random() < dt * 9) this.fx.bit('puff_3', this.hero.at.x + (Math.random() - 0.5) * 6, this.hero.at.y, { life: 0.4, vy: -7, tint: 0xf0e0c8, alpha: 0.5, depth: DEPTH.shadow });
     const down = w.phase === 'down' || w.phase === 'over';
     this.lens.color += ((down ? 0.12 : 1) - this.lens.color) * Math.min(1, dt * (down ? 2.2 : 5));
-    const tired = w.hero.hp > 0 && w.hero.hp < w.hero.maxHp * 0.3 ? 0.5 + 0.25 * Math.sin(t * 6) : 0;
+    const tired = !focus && w.hero.hp > 0 && w.hero.hp < w.hero.maxHp * 0.3 ? 0.5 + 0.25 * Math.sin(t * 6) : 0;
     this.lens.draw(dt, t, this.view, { x: scrollX, y: scrollY }, { ...this.mood.grade, edge: this.mood.grade.edge + tired }, this.calm);
   }
 
@@ -264,7 +264,8 @@ export class Stage extends Phaser.Scene {
   eye(open: boolean, seconds?: number): Promise<void> {
     if (this.calm) return Promise.resolve();
     const { scrollX, scrollY } = this.cameras.main;
-    const at = this.hero ? { x: clamp((this.hero.at.x - scrollX) / this.view.w, 0, 1), y: clamp((this.hero.at.y - 10 - scrollY) / this.view.h, 0, 1) } : { x: 0.5, y: 0.5 };
+    // Opens in the middle, because he hasn't been drawn yet. Closes on him.
+    const at = open ? { x: 0.5, y: 0.5 } : { x: clamp((this.hero.at.x - scrollX) / this.view.w, 0, 1), y: clamp((this.hero.at.y - 10 - scrollY) / this.view.h, 0, 1) };
     return this.lens.eye(open, at, seconds);
   }
 
