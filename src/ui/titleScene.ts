@@ -44,7 +44,8 @@ export class TitleScene {
     pen.fillRect(0, 0, w, h);
 
     const vista = get('vista');
-    const floor = h - (tall ? 96 : 70);
+    // Held upright, the menu fills the bottom third, so the cat sits above it, but never up in the lettering.
+    const floor = tall ? Math.round(Math.max(h * 0.63, h * 0.07 + 375)) : h - 70;
     // Keep the sun behind the lettering and the mountain in the open.
     const left = Math.round(tall ? w * 0.36 - SUN_X : Math.min(0, Math.max(w - 1000, w * 0.33 - SUN_X)));
     const top = Math.min(0, floor + 40 - HORIZON - 130) + (tall ? Math.max(0, h - 480) * 0.5 : 0);
@@ -57,6 +58,7 @@ export class TitleScene {
     const cx = Math.round(tall ? w * 0.5 - 92 : Math.min(w - 300, w * 0.56));
     const cliff = get('cliff');
     if (cliff) pen.drawImage(cliff, Math.round(cx - 330 - (tall ? 160 : 96)), floor - 46);
+    if (cliff && tall) for (let down = floor - 46 + 150; down < h; down += 60) pen.drawImage(cliff, 0, 90, 1000, 60, Math.round(cx - 490), down, 1000, 60);
     if (cliff && cx - 330 - 96 + 1000 < w) pen.drawImage(cliff, 600, 0, 400, 150, cx - 426 + 1000, floor - 46, 400, 150);
     const [body, face, tail, scarf] = [get('body'), get('face'), get('tail'), get('scarf')];
     const y = floor - 206 + 6;

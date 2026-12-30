@@ -193,3 +193,18 @@ Three scripted runs finished the story in Chrome, on easy, on hard and at phone 
 | Worlds, monsters, bosses, people, scenery, items, title painting, lettering, cover | Scripts in `tools/art`, written by Claude Opus 5.6 in Claude Code | 30 December 2026 | Made for this game |
 | Tuna's portrait, body, tail and scarf, and the base of his small sprite | Scripts in `tools/art`, written by GPT-6 in OpenAI Codex, then changed by Claude Opus 5.6 | 30 December 2026 | Made for this game |
 | Sound and music | `src/audio/sound.ts`, written by Claude Opus 5.6 in Claude Code | 30 December 2026 | Made for this game |
+
+## 30 December 2026 · Getting ready to submit
+
+> plan and do
+
+Hitesh pasted a submission plan with this, written with another assistant: check the repo and its history for keys and make it public, record one to two minutes of play for YouTube, add a short PDF deck, then submit. It included the title, summary and long description now in [docs/SUBMISSION.md](docs/SUBMISSION.md). In-game AI stays off the form because it isn't built.
+
+Claude Code with Claude Opus 5.6:
+
+- **Checked for secrets** in every file of every commit, branch and tag. Found no keys, tokens or private details.
+- **Made the deck**, [docs/deck.pdf](docs/deck.pdf): six slides using the game's own art and screenshots.
+- **Recorded the gameplay video** in Chrome with the game's own sound. The scripted player in `tools/bot` plays. The slow parts between scenes are cut and captions were added. No video or audio service was used.
+- **Fixed what the recording showed.** The title menu overlapped the logo on short laptop screens and covered the cat on phones held upright. The "Q" key hint was unreadable.
+
+Hitesh uploads the video and submits the form himself.

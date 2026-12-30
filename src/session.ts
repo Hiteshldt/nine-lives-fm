@@ -14,6 +14,8 @@ import { bossOf, createWorld, LAST_WORDS, offerGifts, saveOf, step, takeGift, ty
 import type { Totals, Ui } from './ui/ui.ts';
 
 const SAVE_KEY = 'tuna-save';
+/** The line of the last scene in which he goes to sleep. */
+const NAP_LINE = 2;
 
 /** An adventure in progress, as kept in the browser between visits. */
 interface Journey {
@@ -252,14 +254,29 @@ export class Session {
   private lastWords({ kind, at }: { kind: BossKind; at: Vec }): void {
     this.beaten = null;
     this.focus = at;
-    this.talk(BOSS_SCENES[kind].after, () => {
+    const { after } = BOSS_SCENES[kind];
+    if (kind === 'bronton') {
+      this.talk(after.slice(0, NAP_LINE), () => {
+        this.napOn(at);
+        this.talk(after.slice(NAP_LINE), () => this.finale());
+      });
+      return;
+    }
+    this.talk(after, () => {
       this.focus = null;
-      if (kind === 'bronton') this.finale();
-      else {
-        this.resume();
-        this.p.sound.play(this.world.realm.id);
-      }
+      this.resume();
+      this.p.sound.play(this.world.realm.id);
     });
+  }
+
+  /** The most terrible thing a cat can do to a god. */
+  private napOn(god: Vec): void {
+    const { hero } = this.world;
+    hero.at = { x: god.x, y: god.y + 0.3 };
+    hero.prev = { ...hero.at };
+    hero.swing = null;
+    hero.dash = null;
+    hero.napping = true;
   }
 
   private over(): void {

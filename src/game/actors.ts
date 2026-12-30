@@ -29,7 +29,7 @@ export class HeroView {
     this.weapon = scene.add.image(0, 0, ATLAS, 'w_opener').setOrigin(0.12, 0.5);
   }
 
-  draw(hero: Hero, alpha: number, dt: number, down: boolean): void {
+  draw(hero: Hero, alpha: number, dt: number, down: boolean, scene: boolean): void {
     const before = { ...this.at };
     Object.assign(this.at, between(hero.prev, hero.at, alpha));
     this.clock += dt;
@@ -56,7 +56,7 @@ export class HeroView {
       frame = `cat_leap_${this.facing}_0`;
     }
     const depth = DEPTH.standing(this.at.y);
-    const blinkOut = hero.safe > 0 && !hero.dash && hero.spin <= 0 && Math.floor(this.clock * 16) % 2 === 0 && !down;
+    const blinkOut = !scene && hero.safe > 0 && !hero.dash && hero.spin <= 0 && Math.floor(this.clock * 16) % 2 === 0 && !down;
     this.sprite.setPosition(this.at.x, this.at.y).setFrame(frame).setFlipX((this.facing === 'side' || hero.napping || down) && this.flip).setDepth(depth).setAlpha(blinkOut ? 0.45 : 1);
     if (hero.hurt > 0.2) this.sprite.setTint(0xff7a6a);
     else this.sprite.clearTint();

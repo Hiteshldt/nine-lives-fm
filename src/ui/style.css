@@ -29,7 +29,7 @@ img, canvas { image-rendering: pixelated; }
 #ui::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 120px #0c081c88; pointer-events: none; z-index: -1; }
 #ui.low::after { box-shadow: inset 0 0 110px #d8201acc; animation: pulse 0.9s steps(4) infinite alternate; }
 
-kbd { font: inherit; background: var(--text); color: var(--ink); padding: 0 7px; box-shadow: 0 3px #b79a6a; }
+kbd { font: inherit; background: var(--text); color: var(--ink); padding: 0 7px; box-shadow: 0 3px #b79a6a; text-shadow: none; }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; touch-action: manipulation; }
 button:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
 .big { font-size: 22px; line-height: 1; padding: 15px 26px 20px; background: #f2b23c; color: #3a1426; box-shadow: inset 0 -6px #b8642a, inset 0 3px #ffe79a, 0 0 0 3px var(--ink); }
@@ -124,7 +124,7 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
 .title { position: relative; overflow: hidden; }
 .title-scene { position: absolute; inset: 0; width: 100%; height: 100%; }
 .title::before { content: ''; position: absolute; z-index: 1; inset: 0; background: linear-gradient(80deg, #140f28d8 14%, #140f2800 50%); -webkit-mask: linear-gradient(#0000 56%, #000 68%); mask: linear-gradient(#0000 56%, #000 68%); }
-.menu { position: absolute; z-index: 1; left: 5vw; bottom: 5vh; width: min(560px, 46vw); display: grid; gap: 13px; justify-items: start; text-shadow: 0 2px var(--ink), 2px 0 var(--ink), -2px 0 var(--ink), 0 -2px var(--ink); }
+.menu { position: absolute; z-index: 1; left: 5vw; bottom: min(5vh, 34px); width: min(680px, 52vw); display: grid; gap: clamp(8px, 1.6vh, 13px); justify-items: start; text-shadow: 0 2px var(--ink), 2px 0 var(--ink), -2px 0 var(--ink), 0 -2px var(--ink); }
 .tagline { font-size: 19px; }
 .picks { display: flex; flex-wrap: wrap; gap: 9px; }
 .pick { padding: 7px 14px 10px; background: #140f28c8; text-shadow: none; }
@@ -171,6 +171,9 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
 @keyframes arrive { from { transform: translateX(-24px); opacity: 0; } }
 
 /* Smaller windows and phones on their side */
+@media (max-height: 690px) {
+  .menu { gap: 6px; bottom: 12px; }
+}
 @media (max-width: 980px), (max-height: 560px) {
   :root { font-size: 14px; }
   .vitals { left: 14px; top: 13px; width: 172px; }
@@ -194,7 +197,7 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
   .scene[data-who='chorus'] .pic { height: 100px; }
   .tuna-face { width: 150px; height: 152px; background-size: 300px 152px; animation-name: blink-small; }
   .asleep { background-position: -150px 0; }
-  .menu { gap: 8px; bottom: 12px; left: 18px; }
+  .menu { gap: 8px; bottom: 12px; left: 18px; width: min(680px, 57vw); }
   .tagline { font-size: 15px; }
   .big { font-size: 18px; padding: 11px 20px 15px; }
   .sheet { padding: 14px 18px 18px; gap: 9px; }
@@ -205,7 +208,7 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
   .lines { font-size: 15px; line-height: 1.45; }
 }
 @keyframes blink-small { 0%, 94% { background-position: 0 0; } 95%, 100% { background-position: -150px 0; } }
-@media (max-height: 430px) {
+@media (max-height: 620px) {
   .keys { display: none; }
 }
 

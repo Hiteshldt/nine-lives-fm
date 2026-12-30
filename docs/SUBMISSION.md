@@ -1,22 +1,22 @@
 # Submission pack
 
-Deadline: **31 January 2027, 23:59 CET** (1 February, 04:29 in India). The entry can be edited until then.
+Deadline: **31 January 2027, 23:59 CET** (1 February, 04:29 in India). The entry can be edited until then, so it's fine to submit early and keep improving the game.
 
-Nothing has been submitted. Lines marked **[build]** are only true once that part exists, so check them before pasting.
+Everything below is true of the game as it is today.
 
 ## Form fields
 
-| Field | Limit | Status |
+| Field | Limit | What to use |
 |---|---|---|
-| Title | 80 characters | Draft below |
-| Summary | 280 characters | Draft below |
-| Cover image | | Ready: [cover.png](cover.png), 16:9 |
-| Technologies used | | Draft below |
-| PDF deck | 50 MB | To make |
-| YouTube link | 5 minutes | To record and upload |
-| Playable link | Free, no login | Live: https://nine-lives-fm.vercel.app |
-| Public GitHub repo | README covers running it and AI use | Repo created, still private |
-| ElevenLabs question | Optional, for its prize | After the audio is made |
+| Title | 80 characters | Below |
+| Summary | 280 characters | Below |
+| Cover image | | [cover.png](cover.png), 16:9 |
+| Technologies used | | Below |
+| PDF deck | 50 MB, one file | [deck.pdf](deck.pdf), six slides |
+| YouTube link | 5 minutes, not private | The gameplay video, once uploaded |
+| Playable link | Free, no login | https://nine-lives-fm.vercel.app |
+| Public GitHub repo | README covers running it and AI use | https://github.com/Hiteshldt/nine-lives-fm |
+| ElevenLabs question | Optional, for its prize | Leave blank. The game doesn't use it |
 
 ### Title
 
@@ -32,45 +32,40 @@ The event form doesn't list this field, but the general rules ask for 100 words 
 
 Epics are usually about honour. This one is about a nap. Tuna is a temple cat who has slept in the same sunbeam for nine years. One morning the gods take it to use as a reading light, and he goes to get it back.
 
-Wrath of Tuna is a top-down action RPG that runs in a browser tab. You fight through three hand-designed realms with combos, dodges and four very different weapons, choose gifts as you level up, and meet three bosses who each defeat themselves a little. There are three difficulties, and every attack gives a fair warning.
+Wrath of Tuna is a top-down action RPG that runs in a browser tab, free and with no login. You fight through three realms with combos, dodges and four very different weapons, choose gifts as you level up, and meet three bosses who each defeat themselves a little.
 
-A Greek chorus narrates throughout. After each realm it sings about what you actually did, from how you died to how many vases you broke, and names omens that change the next realm. **[build]** An AI model writes those verses from a short log of your run. Its reply is strict JSON, checked before the game uses it, with hand-written verses if anything goes wrong.
-
-Every picture, sound and tune is made by code in the repo. A scripted player finishes the whole story in the tests, so we know it can be won.
+After each realm, a Greek chorus sings about what you actually did and names omens that change the next one. The code, art, sound and tests were made with AI coding tools, and the full log is in the repo. This is an early version, and we are still building.
 
 ### Technologies
 
-TypeScript, Phaser 4, Vite, Vitest, Zod, Vercel, Claude Code (Claude Opus 5.6), OpenAI Codex (GPT-6). **[build]** ElevenLabs, and the model that writes the verses.
+TypeScript, Phaser 4, Vite, Vitest, Zod, Vercel, Claude (Opus 5.6), Claude Code (Opus 5.6), OpenAI Codex (GPT-6)
 
-## Video: under 3 minutes
+## YouTube
 
-| Time | On screen | Voice |
-|---|---|---|
-| 0:00 | Tuna asleep in the sunbeam, then a boss fight at full tilt | "This is a cat who has been woken up." |
-| 0:12 | Title and the Chorus's first lines | The story in one sentence |
-| 0:30 | Combos, dodging through a slam, the Herring, a Catnado | How fighting feels |
-| 1:00 | Terry finds the wall. The three heads argue | Bosses that beat themselves |
-| 1:30 | The Chorus's verse, then the next realm changed by its omen | "It noticed what I did. The next chapter is different because of it." |
-| 1:55 | The art script, then the world it painted | Every picture is code |
-| 2:15 | The scripted player finishing the game at high speed | How it was tested, and which AI tool did what |
-| 2:40 | Title and link | "Play it free. Mind the vases." |
+Visibility: **Unlisted** or **Public**. Private videos can't be watched by the judges.
 
-## Deck: six slides
+**Title:** Wrath of Tuna: an epic about a nap (gameplay)
 
-1. Title and one line
-2. The joke, and why it works as a game
-3. Fighting: warnings, dodges, weapons
-4. The Chorus: what you did, checked JSON, omens
-5. How it's built and tested
-6. AI tools used, link and credits
+**Description:**
+
+The gods stole a cat's sunbeam. He wants it back. A funny action RPG that runs in your browser.
+
+Play it free, no login: https://nine-lives-fm.vercel.app
+Code and AI log: https://github.com/Hiteshldt/nine-lives-fm
+
+Made for the Ultimate AI Game Hackathon. This is real gameplay, cut from one run and played by the project's scripted player.
 
 ## Before pressing submit
 
 - [ ] Registered for the event, and in a team (a team of one is fine)
-- [ ] Every **[build]** line is true
-- [ ] Playable link opens in a private window with no login
-- [ ] Played on a real phone and in Safari or Firefox
-- [ ] Repo is public and has no keys in it
-- [ ] README lists every AI tool, model and asset source
 - [ ] Video is on YouTube, not private, under 5 minutes
 - [ ] Hitesh has read everything and says yes
+
+## To add later
+
+Each of these changes what the form can say, so update it when they're done.
+
+- An AI writer for the Chorus
+- Recorded voices and music
+- Testing on real phones, and in Safari and Firefox
+- A longer video with a voice explaining how it was built

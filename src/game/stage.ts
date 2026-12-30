@@ -255,7 +255,7 @@ export class Stage extends Phaser.Scene {
 
   draw(w: World, alpha: number, dt: number, focus: Vec | null): void {
     this.clock += dt;
-    this.hero.draw(w.hero, alpha, dt, w.phase === 'down' || w.phase === 'over');
+    this.hero.draw(w.hero, alpha, dt, w.phase === 'down' || w.phase === 'over', focus !== null);
     this.drawFoes(w, alpha, dt);
     this.drawThings(w);
     this.moveCamera(w, dt, focus);
