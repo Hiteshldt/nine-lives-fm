@@ -6,6 +6,8 @@ You are a stray cat running a pirate radio station from a boat in a car park. Th
 
 A top-down stealth game for the browser, made for the [Ultimate AI Game Hackathon](https://starfieldlabs.ai/ai-hackathons/ultimate-ai-game-hackathon).
 
+**[Play it in your browser](https://nine-lives-fm.vercel.app)**. Free, no login.
+
 **Status: early version.** One night of five is playable. See [what isn't done](#what-isnt-done-yet).
 
 ## Run it

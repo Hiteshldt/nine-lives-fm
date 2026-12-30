@@ -14,8 +14,8 @@ Nothing has been submitted. The text below describes the finished game. Lines ma
 | Technologies used | | Draft below |
 | PDF deck | 50 MB | To make |
 | YouTube link | 5 minutes | To record and upload |
-| Playable link | Free, no login | Needs a deployment |
-| Public GitHub repo | README covers running it and AI use | README ready, repo not created |
+| Playable link | Free, no login | Live: https://nine-lives-fm.vercel.app |
+| Public GitHub repo | README covers running it and AI use | Repo created, still private |
 | ElevenLabs question | Optional, for its prize | After the audio is made |
 
 ### Title

@@ -151,3 +151,11 @@ Claude Code with Claude Opus 5.6 checked the version Codex left and planned the 
 - The balance held after the redraw: walking the gardens wins 82% of the time, sprinting them 49%.
 - Reread the event page. The requirements haven't changed.
 - Added the route to submission to [docs/PLAN.md](docs/PLAN.md) and drafted the form text, video and deck in [docs/SUBMISSION.md](docs/SUBMISSION.md). Nothing was submitted, deployed or published.
+
+## 30 December 2026 · Online
+
+> yes, create the git repo and deploy it to vercel
+
+> do it on my github and vercel pls
+
+Claude Code with Claude Opus 5.6 made the first commit, deployed the game to https://nine-lives-fm.vercel.app and pushed the code to a private GitHub repo. It then played the live site signed out at desktop and phone sizes: ready in about 2 seconds, 719 KB, no errors. Added `vercel.json` so hashed files are cached for a year.
