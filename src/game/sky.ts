@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
-import type { RealmId } from '../sim/types.ts';
-import { DEPTH, MOODS } from './art.ts';
+import { DEPTH } from './art.ts';
 import { DITHER, NOISE } from './glsl.ts';
+import type { Weather } from './hours.ts';
 
 const KEY = 'sky';
 
@@ -16,6 +16,7 @@ uniform vec3 uRay;
 uniform float uCloud;
 uniform float uMist;
 uniform vec3 uMistColor;
+uniform float uRain;
 varying vec2 outTexCoord;
 ${NOISE}
 ${DITHER}
@@ -31,6 +32,13 @@ void main() {
   float mist = smoothstep(0.42, 0.86, fbm(p / vec2(130.0, 62.0) + vec2(t * 0.05, sin(t * 0.1)))) * uMist;
   vec3 add = uRay * shaft * (1.0 - dark * 0.6) + uMistColor * mist;
   add = crunch(add, px, 96.0);
+  // Rain, near and far, blown a little sideways.
+  if (uRain > 0.02) for (int i = 0; i < 2; i++) {
+    float k = float(i), lean = px.x + px.y * (0.22 + k * 0.05) + uScroll.x * (1.0 - k * 0.3), col = floor(lean / (1.0 + k));
+    float s = hash(vec2(col, 3.0 + k)), len = 70.0 + s * 60.0;
+    float fall = (px.y + uScroll.y) / len - t * (3.4 + s * 1.5 + k) + s * 9.0;
+    add += step(1.0 - uRain * (0.16 + k * 0.05), hash(vec2(col, floor(fall) + k))) * step(0.72 - k * 0.1, fract(fall)) * (0.30 - k * 0.1) * vec3(0.78, 0.9, 1.0);
+  }
   gl_FragColor = vec4(add, clamp(dark + mist * 0.75, 0.0, 0.9));
 }`;
 
@@ -42,16 +50,19 @@ export class Sky {
   private readonly image: Phaser.GameObjects.Image;
   private scroll = { x: 0, y: 0 };
   private time = 0;
+  private now: Weather;
 
-  constructor(scene: Phaser.Scene, id: RealmId, width: number, height: number) {
+  constructor(scene: Phaser.Scene, now: Weather, width: number, height: number) {
     const [w, h] = [Math.ceil(width) + 2, Math.ceil(height) + 2];
-    const { ray, cloud, mist } = MOODS[id].sky;
+    this.now = now;
     this.shader = scene.add.shader({
       name: 'Sky', fragmentSource: SOURCE,
       setupUniforms: (set: (name: string, value: unknown) => void) => {
         set('uTime', this.time);
         set('uScroll', [this.scroll.x, this.scroll.y]);
         set('uView', [w, h]);
+        const { ray, cloud, mist, rain } = this.now;
+        set('uRain', rain);
         set('uRay', rgb(ray.color).map((v) => v * ray.power));
         set('uCloud', cloud);
         set('uMist', mist.power);
@@ -68,7 +79,8 @@ export class Sky {
     this.image.destroy();
   }
 
-  draw(x: number, y: number, time: number): void {
+  draw(x: number, y: number, time: number, now: Weather): void {
+    this.now = now;
     this.scroll = { x: Math.floor(x), y: Math.floor(y) };
     this.time = time;
     this.image.setPosition(this.scroll.x, this.scroll.y);

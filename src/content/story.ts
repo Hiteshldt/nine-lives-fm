@@ -12,12 +12,15 @@ export const BOSSES_SAY: Record<BossKind, { name: string; before: Beat[]; after:
   maureen: { name: 'Maureen', before: [['boss', 'My HAIR!', 'loud'], ['tuna', 'Meow.'], ['boss', 'Look at me.']], after: [['boss', 'Nice helmet.'], ['tuna', 'Meow.']] },
   gravy: { name: 'Gravy', before: [['boss', 'INTRUDER!', 'loud'], ['head2', 'Kitty!'], ['head3', 'Nap?']], after: [['head2', 'Best day EVER!', 'loud'], ['head3', 'Nap?']] },
   colin: { name: 'Colin', before: [['boss', 'Seen my contact lens?'], ['tuna', '*crunch*'], ['boss', 'WHAT WAS THAT', 'loud']], after: [['boss', 'Aw. A cat.'], ['tuna', 'Meow.']] },
+  duchess: { name: 'Duchess', before: [['boss', 'You. Again.'], ['tuna', 'Meow.'], ['boss', 'Do NOT touch the fur.', 'loud']], after: [] },
   bronton: { name: 'Bronton', before: [['boss', 'Shh. Reading.'], ['tuna', 'Meow.'], ['boss', 'NO CATS!', 'loud']], after: [['boss', 'Enough! Ow. My back.'], ['boss', '...I cannot move.']] },
 };
 
 export const CHATS: Record<string, string[]> = {
   phyllis: ['Mind my soup bowl.', 'Bring back milk.'],
-  sharon: ['Queue starts there.', 'No running.'],
+  sharon: ['Mind the gap.', 'No running.'],
+  stavros: ['Left a bit.', 'Do NOT look at her.'],
+  bolt: ['Beep.', 'Boop.'],
   doorman: ['Not on the list.', 'Still no.'],
 };
 
@@ -28,6 +31,7 @@ export const REMARKS = {
   wave: ['More of them!', 'Friends!', 'Some extras.'],
   vase: { 1: 'That was antique.', 5: 'That was his uncle.', 12: 'Not enemies, Tuna.', 25: 'Twenty-five vases.', 50: 'The museum called.', 80: 'He hates pottery.' } as Record<number, string>,
   last: 'One left. Shh.',
+  freed: ['Mew!', 'Tiny. Loud.', 'It followed him.', 'Another one.', 'He denies everything.'],
   saved: 'Always on his feet.',
-  stun: { terry: 'Wall. Now!', maureen: 'She is busy. Now!', gravy: 'A meeting. Now!', colin: 'Lost it. Now!', bronton: 'Sleepy. Now!' } as Record<BossKind, string>,
+  stun: { terry: 'Wall. Now!', maureen: 'She is busy. Now!', gravy: 'A meeting. Now!', colin: 'Lost it. Now!', bronton: 'Sleepy. Now!', duchess: 'Grooming. Now!' } as Record<BossKind, string>,
 };

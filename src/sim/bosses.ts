@@ -11,11 +11,12 @@ import type { Foe, World } from './world.ts';
  * the moment to hit it: Terry runs into things, Maureen catches sight of her hair, Gravy's heads argue, Colin looks for
  * his contact lens, Bronton yawns.
  */
-const WHO: Record<BossKind, string> = { terry: 'Terry', maureen: 'Maureen', gravy: 'Gravy', colin: 'Colin', bronton: 'Bronton' };
+const WHO: Record<BossKind, string> = { terry: 'Terry', maureen: 'Maureen', gravy: 'Gravy', colin: 'Colin', bronton: 'Bronton', duchess: 'Duchess' };
 const PLANS: Record<BossKind, [string[], string[]]> = {
   terry: [['charge', 'stomp', 'charge', 'swipe'], ['charge', 'rocks', 'charge', 'stomp', 'swipe']],
   maureen: [['gaze', 'snakes', 'spit', 'gaze', 'mirror'], ['gaze', 'whip', 'snakes', 'gaze', 'spit', 'mirror']],
   colin: [['hammer', 'coals', 'hammer', 'lens'], ['hammer', 'quake', 'coals', 'bellows', 'lens']],
+  duchess: [['dart', 'swipe', 'dart', 'plates', 'preen'], ['dart', 'dart', 'plates', 'whirl', 'swipe', 'preen']],
   gravy: [['fan', 'pounce', 'fan', 'howl', 'argue'], ['fan', 'pounce', 'howl', 'breath', 'pounce', 'argue']],
   bronton: [['bolts', 'fan', 'slam', 'yawn'], ['bolts', 'walls', 'spiral', 'slam', 'babies', 'yawn']],
 };
@@ -38,9 +39,10 @@ function choose(w: World, foe: Foe, kind: BossKind): void {
   foe.turn += 1;
   foe.count = 0;
   foe.mode = 'windup';
-  const warn = { charge: 0.75, stomp: 0.6, swipe: 0.5, rocks: 0.4, fan: 0.55, pounce: 0.55, howl: 0.7, breath: 0.7, bolts: 0.4, walls: 0.5, slam: 0.7, spiral: 0.5, babies: 0.4, gaze: 0.5, snakes: 0.4, spit: 0.5, whip: 0.6, hammer: 0.75, coals: 0.4, quake: 0.7, bellows: 0.6, argue: 0, yawn: 0, mirror: 0, lens: 0 }[foe.plan] ?? 0.5;
+  const warn = { charge: 0.75, stomp: 0.6, swipe: 0.5, rocks: 0.4, fan: 0.55, pounce: 0.55, howl: 0.7, breath: 0.7, bolts: 0.4, walls: 0.5, slam: 0.7, spiral: 0.5, babies: 0.4, gaze: 0.5, snakes: 0.4, spit: 0.5, whip: 0.6, hammer: 0.75, coals: 0.4, quake: 0.7, bellows: 0.6, dart: 0.42, plates: 0.4, whirl: 0.55, argue: 0, yawn: 0, mirror: 0, lens: 0, preen: 0 }[foe.plan] ?? 0.5;
   foe.t = warn * DIFFICULTY[w.difficulty].warning;
   if (warn > 0) w.events.push({ type: 'windup', id: foe.id, at: { ...foe.at } });
+  if (foe.plan === 'dart') zone(w, { look: 'charge', shape: 'line', at: foe.at, angle: angleTo(foe.at, w.hero.at), r: 8, width: 0.55, warn, live: 0.01, damage: 0, by: 'Duchess' });
   if (foe.plan === 'charge') zone(w, { look: 'charge', shape: 'line', at: foe.at, angle: angleTo(foe.at, w.hero.at), r: 13, width: 0.9, warn, live: 0.01, damage: 0, by: 'Terry' });
 }
 
@@ -166,6 +168,39 @@ function perform(w: World, foe: Foe, kind: BossKind): void {
       if (w.foes.filter((f) => f.hp > 0 && f.kind === 'cherub').length < 2) for (const s of [-1, 1]) w.spawn('cherub', { x: foe.at.x + s * 2.5, y: foe.at.y + 1 }, -1);
       rest(foe, 0.8);
       return;
+    case 'dart': {
+      // Straight through where he was standing, claws first. Three times when she's cross.
+      if (foe.count % 2 === 0) {
+        foe.count += 1;
+        foe.mode = 'strike';
+        foe.t = 0.34;
+        foe.landed = false;
+      }
+      foe.at = slide(w.terrain, along(foe.at, foe.heading, 17 * DT), foe.r);
+      if (!foe.landed && dist(foe.at, hero.at) < foe.r + HERO.r + 0.35) foe.landed = hurtHero(w, 17, foe.at, by);
+      if (foe.t > 0) return;
+      foe.count += 1;
+      if (foe.count >= (angry ? 6 : 4)) { rest(foe, 0.6); return; }
+      foe.mode = 'windup';
+      foe.t = 0.36 * DIFFICULTY[w.difficulty].warning;
+      foe.heading = aim;
+      zone(w, { look: 'charge', shape: 'line', at: foe.at, angle: aim, r: 8, width: 0.55, warn: 0.36, live: 0.01, damage: 0, by });
+      return;
+    }
+    case 'plates':
+      // Somebody else's best china.
+      for (let i = 0; i < 3; i++) shoot(w, { look: 'shard', at: along(foe.at, aim, 0.6), angle: aim + (i - 1) * 0.3 + (foe.count % 2 ? 0.15 : 0), speed: 8, damage: 12, r: 0.26, by });
+      foe.count += 1;
+      if (foe.count < (angry ? 5 : 3)) foe.t = 0.3;
+      else rest(foe, 0.8);
+      return;
+    case 'whirl':
+      zone(w, { look: 'ring', shape: 'ring', at: foe.at, r: 6.5, warn: 0.02, live: 0.8, damage: 14, by });
+      foe.count += 1;
+      if (foe.count < 2) foe.t = 0.5;
+      else rest(foe, 0.7);
+      return;
+    case 'preen': stun(w, foe, kind, 2.2, 'preen'); return;
     case 'gaze': {
       // She looks where you are, then where you're going. Get behind something.
       zone(w, { look: 'gaze', shape: 'line', at: along(foe.at, aim, 0.4), angle: aim, r: 15, width: 1.15, warn: 0.85, live: 0.4, damage: 25, by });
@@ -252,8 +287,8 @@ export function stepBoss(w: World, foe: Foe): void {
   switch (foe.mode) {
     case 'windup':
       // A charge goes where he was looking when he decided. That's why it works.
-      if (foe.plan !== 'charge') foe.heading = turnTowards(foe.heading, aim, 4 * DT);
-      else if (foe.count === 0) foe.heading = w.zones.find((z) => z.look === 'charge')?.angle ?? foe.heading;
+      if (foe.plan !== 'charge' && foe.plan !== 'dart') foe.heading = turnTowards(foe.heading, aim, 4 * DT);
+      else foe.heading = w.zones.findLast((z) => z.look === 'charge')?.angle ?? foe.heading;
       if (foe.t <= 0) perform(w, foe, kind);
       return;
     case 'strike': perform(w, foe, kind); return;

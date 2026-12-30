@@ -3,7 +3,7 @@ import { REALM_NAMES, type Beat, type Speaker } from '../content/story.ts';
 import type { OmenKind, Verse } from '../shared/verse.ts';
 import { pocketOf, type Hero } from '../sim/hero.ts';
 import { HERO } from '../sim/tuning.ts';
-import type { BoonId, Difficulty, RealmId, RelicId, Vec, WeaponId } from '../sim/types.ts';
+import type { BoonId, Coat, Difficulty, RealmId, RelicId, Vec, WeaponId } from '../sim/types.ts';
 import type { Foe, World } from '../sim/world.ts';
 import { button, clockText, el, setText } from './dom.ts';
 import { icon, type IconName } from './icons.ts';
@@ -18,7 +18,13 @@ export interface Totals {
   deaths: number;
   vases: number;
   treats: number;
+  kittens: number;
 }
+
+/** Where each place is on the painted map, in its own pixels. */
+const SPOTS: Record<RealmId, [number, number]> = { ruins: [66, 222], garden: [190, 198], below: [300, 246], forge: [362, 180], above: [318, 45] };
+const ROAD: RealmId[] = ['ruins', 'garden', 'below', 'forge', 'above'];
+const MAP = { w: 480, h: 270 };
 
 type Place = (who: Speaker) => Vec;
 
@@ -43,6 +49,7 @@ export class Ui {
   private readonly tin = el('div', 'tin');
   private readonly lives = el('div', 'lives');
   private readonly treats = el('div', 'treats');
+  private readonly kittens = el('div', 'treats kittens');
   private readonly weapon = el('div', 'weapon');
   private readonly bossBar = el('div', 'boss');
   private readonly bossFill = el('i', 'fill');
@@ -72,7 +79,7 @@ export class Ui {
     this.bossBar.append(el('div', 'bar', this.bossFill));
     root.append(
       el('div', 'hud',
-        el('div', 'vitals', el('div', 'badge', this.level, el('div', 'bar xp', this.xp)), el('div', 'bars', this.hpBar, this.rageBar, el('div', 'pockets', this.tin, this.lives, this.treats))),
+        el('div', 'vitals', el('div', 'badge', this.level, el('div', 'bar xp', this.xp)), el('div', 'bars', this.hpBar, this.rageBar, el('div', 'pockets', this.tin, this.lives), el('div', 'pockets', this.kittens, this.treats))),
         this.bossBar, this.weapon,
       ),
       el('div', 'tools', this.muteButton, pause),
@@ -216,7 +223,7 @@ export class Ui {
   }
 
   private pockets(hero: Hero, w: World): void {
-    const key = `${hero.sardines}/${pocketOf(hero)}/${hero.lives}/${hero.weapon}/${hero.weapons.length}/${w.treats.length}`;
+    const key = `${hero.sardines}/${pocketOf(hero)}/${hero.lives}/${hero.weapon}/${hero.weapons.length}/${w.treats.length}/${hero.freed.length}`;
     if (this.tin.dataset['key'] === key) return;
     this.tin.dataset['key'] = key;
     const row = (name: string, n: number, of: number): HTMLElement[] => Array.from({ length: of }, (_, i) => { const image = this.picture(name); image.classList.toggle('gone', i >= n); return image; });
@@ -227,6 +234,8 @@ export class Ui {
     const all = w.realm.treats.length;
     this.treats.replaceChildren(...row('treat', all - w.treats.length, all));
     this.treats.setAttribute('aria-label', `${all - w.treats.length} of ${all} golden sardines`);
+    this.kittens.replaceChildren(...w.cages.map((c) => { const image = this.picture(`kit_${c.coat}`); image.classList.toggle('gone', c.solid.on); return image; }));
+    this.kittens.setAttribute('aria-label', `${w.cages.filter((c) => !c.solid.on).length} of ${w.cages.length} kittens`);
     this.weapon.replaceChildren(...hero.weapons.map((id) => { const image = this.picture(`w_${id}`); image.classList.toggle('held', id === hero.weapon); image.alt = WEAPON_NAMES[id]; return image; }), hero.weapons.length > 1 ? el('kbd', '', 'Q') : '');
   }
 
@@ -329,15 +338,32 @@ export class Ui {
     row.addEventListener('keydown', (e) => { const card = cards[Number(e.key) - 1]; if (card) card.click(); });
   }
 
-  showVerse(v: Verse, totals: Totals, treats: number, onNext: () => void): void {
-    const go = button('big', 'Onwards', onNext);
-    const omens = v.omens.map((o) => el('div', 'omen', icon(OMEN_ICONS[o.kind]), o.line));
-    this.open('verse', el('div', 'verse', this.picture('talk_chorus'), el('h2', '', v.title), el('p', 'lines', v.verse), this.facts(totals, treats), el('div', 'omens', ...omens), go), go);
+  /** The mountain, with a very small cat walking up it. */
+  private map(from: RealmId): HTMLElement {
+    const [a, b] = [SPOTS[from], SPOTS[ROAD[ROAD.indexOf(from) + 1]!]];
+    const steps = 15, bow = Math.abs(b[0] - a[0]) * 0.16;
+    const way = Array.from({ length: steps + 1 }, (_, i): [number, number] => { const t = i / steps; return [a[0] + (b[0] - a[0]) * t + Math.sin(t * Math.PI) * (b[1] < a[1] - 60 ? 52 : 0), a[1] + (b[1] - a[1]) * t - Math.sin(t * Math.PI) * bow]; });
+    const at = ([x, y]: [number, number]): Record<'left' | 'top', string> => ({ left: `${(100 * x) / MAP.w}%`, top: `${(100 * y) / MAP.h}%` });
+    const cat = el('div', 'walker');
+    const board = el('div', 'map', ...way.map((p, i) => { const dot = el('i', 'step'); Object.assign(dot.style, at(p), { animationDelay: `${0.5 + i * 0.2}s` }); return dot; }), cat);
+    cat.style.setProperty('--way', b[0] < a[0] ? '-1' : '1');
+    Object.assign(cat.style, at(b));
+    cat.animate(way.map(at), { duration: 3200, delay: 500, fill: 'backwards' });
+    // On a narrow screen most of the map hangs off the sides, so keep the walk in the middle.
+    const wide = Math.max(innerWidth, (innerHeight * MAP.w) / MAP.h);
+    board.style.left = `${Math.min(0, Math.max(innerWidth - wide, innerWidth / 2 - (wide * (a[0] + b[0])) / 2 / MAP.w))}px`;
+    return board;
   }
 
-  private facts(t: Totals, treats: number): HTMLElement {
+  showVerse(v: Verse, totals: Totals, from: RealmId, onNext: () => void): void {
+    const go = button('big', 'Onwards', onNext);
+    const omens = v.omens.map((o) => el('div', 'omen', icon(OMEN_ICONS[o.kind]), o.line));
+    this.open('verse', el('div', 'travel', this.map(from), el('div', 'tale', el('h2', '', v.title), el('p', 'lines', v.verse), this.facts(totals, 3), el('div', 'omens', ...omens), go)), go);
+  }
+
+  private facts(t: Totals, each: number): HTMLElement {
     const fact = (picture: Node, label: string, value: string): HTMLElement => { const node = el('div', '', picture, value); node.setAttribute('aria-label', `${label}: ${value}`); return node; };
-    return el('div', 'facts', fact(icon('clock'), 'Time', clockText(t.seconds)), fact(icon('skull'), 'Felled', String(t.felled)), fact(icon('paw'), 'Lives lost', String(t.deaths)), fact(this.picture('vase_0'), 'Vases', String(t.vases)), fact(this.picture('treat'), 'Golden sardines', `${t.treats}/${treats}`));
+    return el('div', 'facts', fact(icon('clock'), 'Time', clockText(t.seconds)), fact(icon('skull'), 'Felled', String(t.felled)), fact(icon('paw'), 'Lives lost', String(t.deaths)), fact(this.picture('vase_0'), 'Vases', String(t.vases)), fact(this.picture('kit_ginger'), 'Kittens', `${t.kittens}/${each}`), fact(this.picture('treat'), 'Golden sardines', `${t.treats}/${each}`));
   }
 
   showOver(onRetry: () => void, onQuit: () => void): void {
@@ -345,8 +371,8 @@ export class Ui {
     this.open('over', el('div', 'verse', el('div', 'tuna-face asleep'), el('div', 'nine', ...Array.from({ length: 9 }, () => icon('paw'))), el('div', 'actions', go, button('plain', 'Quit', onQuit))), go);
   }
 
-  showEnding(v: Verse, totals: Totals, treats: number, onHome: () => void): void {
+  showEnding(v: Verse, totals: Totals, freed: Coat[], onHome: () => void): void {
     const go = button('big', 'Again', onHome);
-    this.open('ending', el('div', 'verse', el('div', 'tuna-face asleep'), el('h2', '', 'The end.'), el('p', 'lines', v.verse), this.facts(totals, treats), go), go);
+    this.open('ending', el('div', 'verse', el('div', 'tuna-face asleep'), el('div', 'litter', ...freed.map((c) => this.picture(`kit_${c}`))), el('h2', '', 'The end.'), el('p', 'lines', v.verse), this.facts(totals, 15), go), go);
   }
 }

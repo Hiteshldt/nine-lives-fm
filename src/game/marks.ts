@@ -8,7 +8,7 @@ import { DEPTH, PX } from './art.ts';
 import type { Fx } from './fx.ts';
 
 const ZONE: Record<ZoneLook, number> = { slam: 0xff5a3c, bolt: 0xffe45c, fire: 0xff8a3c, rock: 0xd99a6a, ring: 0xff7a5a, charge: 0xff5a3c, spikes: 0xff5a3c, thorn: 0xff4a8a, geyser: 0xff8a3c, gaze: 0xfff07a };
-export const SHOT_GLOW: Record<ShotLook, number> = { soul: 0x8affe8, arrow: 0xffc0d0, fire: 0xffb06a, spark: 0xcfe0ff, yarn: 0xffb0a0, shard: 0xffffff, venom: 0xb8ff6a, coal: 0xffa05a };
+export const SHOT_GLOW: Record<ShotLook, number> = { soul: 0x8affe8, arrow: 0xffc0d0, fire: 0xffb06a, spark: 0xcfe0ff, yarn: 0xffb0a0, shard: 0xffffff, venom: 0xb8ff6a, coal: 0xffa05a, letter: 0xd8c0ff };
 
 /** Everything drawn on the floor to say "move". Warnings fill up, then go off. */
 export function drawZones(fx: Fx, w: World, hero: Vec, time: number): void {
@@ -90,13 +90,9 @@ export function drawGates(fx: Fx, w: World, time: number): void {
   }
 }
 
-/** A gold arrow at his feet, towards whatever needs doing next. */
-export function drawPointer(fx: Fx, w: World, hero: Vec, time: number): void {
+/** A gold arrow at his feet, pointing down the road. */
+export function drawPointer(fx: Fx, w: World, hero: Vec, time: number, a: number): void {
   if (w.phase !== 'playing' || w.foes.some((f) => f.awake && f.hp > 0 && dist(f.at, w.hero.at) < 10)) return;
-  const room = w.realm.path.find((r) => w.foes.some((f) => f.room === r && f.hp > 0));
-  const goal = w.bossDown ? w.realm.exit : room ? w.foes.filter((f) => f.room === room && f.hp > 0).sort((a, b) => dist(a.at, w.hero.at) - dist(b.at, w.hero.at))[0]!.at : w.realm.boss.at;
-  if (dist(goal, w.hero.at) < 6) return;
-  const a = Math.atan2(goal.y - w.hero.at.y, goal.x - w.hero.at.x);
   const out = 30 + Math.sin(time * 5) * 3;
   const [x, y] = [hero.x + Math.cos(a) * out, hero.y - 8 + Math.sin(a) * out];
   const [ux, uy] = [Math.cos(a), Math.sin(a)];
@@ -109,8 +105,17 @@ export function drawPointer(fx: Fx, w: World, hero: Vec, time: number): void {
 export function drawHealth(fx: Fx, w: World, height: (kind: string) => number): void {
   for (const f of w.foes) {
     if (f.hp <= 0 || f.hp >= f.maxHp || isBoss(f)) continue;
-    const wide = f.elite ? 22 : 16;
-    const [x, y] = [Math.round(f.at.x * PX - wide / 2), Math.round(f.at.y * PX - height(f.kind) * (f.elite ? 1.2 : 1) - 5)];
-    fx.pen.fillStyle(0x140f28, 0.9).fillRect(x - 1, y - 1, wide + 2, 4).fillStyle(f.elite ? 0xffc04a : 0xf0483e, 1).fillRect(x, y, Math.max(1, Math.round((wide * f.hp) / f.maxHp)), 2);
+    const wide = f.champion ? 44 : f.elite ? 22 : 16;
+    const [x, y] = [Math.round(f.at.x * PX - wide / 2), Math.round(f.at.y * PX - height(f.kind) * (f.champion ? 1.85 : f.elite ? 1.2 : 1) - 5)];
+    fx.pen.fillStyle(0x140f28, 0.9).fillRect(x - 1, y - 1, wide + 2, 4).fillStyle(f.elite || f.champion ? 0xffc04a : 0xf0483e, 1).fillRect(x, y, Math.max(1, Math.round((wide * f.hp) / f.maxHp)), 2);
+  }
+}
+
+/** Champions stand in a ring of their own importance. */
+export function drawChampions(fx: Fx, w: World, time: number): void {
+  for (const f of w.foes) {
+    if (!f.champion || f.hp <= 0) continue;
+    fx.disc(f.at, f.r * 1.5, 0xffb43c, 0.13 + 0.05 * Math.sin(time * 4));
+    fx.hoop(fx.floor, f.at, f.r * 1.55 + Math.sin(time * 3) * 0.08, 0xffd76a, 0.85, 2, 6);
   }
 }

@@ -5,8 +5,9 @@ import { newDeeds, type Deeds } from './deeds.ts';
 import { spreadOut, stepFoe } from './foes.ts';
 import { maxHpOf, newHero, newSave, pocketOf, stepHero, type Hero, type HeroSave } from './hero.ts';
 import { addSolid, newTerrain, slide, type Solid, type Terrain } from './terrain.ts';
-import { BOSSES, CHAPTER, DIFFICULTY, DT, FOES, HERO, PROP_R, TRAPS } from './tuning.ts';
-import type { BoonId, BossKind, Difficulty, FoeKind, InputFrame, OmenKind, RealmDef, SimEvent, Vec } from './types.ts';
+import { BOSSES, CHAMPION, CHAPTER, DIFFICULTY, DT, FOES, HERO, PROP_R, TRAPS, WIDE } from './tuning.ts';
+import { newFriend, stepFriend, type Friend } from './friend.ts';
+import type { BoonId, BossKind, Coat, Difficulty, FoeKind, InputFrame, OmenKind, RealmDef, SimEvent, Vec } from './types.ts';
 
 export interface Foe {
   id: number;
@@ -29,6 +30,7 @@ export interface Foe {
   age: number;
   hurt: number;
   elite: boolean;
+  champion: boolean;
   awake: boolean;
   landed: boolean;
   /** Which way round it prefers to circle. */
@@ -61,11 +63,15 @@ export interface World {
   vases: { at: Vec; solid: Solid }[];
   chests: { at: Vec; open: boolean }[];
   /** Golden sardines nobody has found yet. */
-  treats: Vec[];
+  treats: RealmDef['treats'];
+  cages: { at: Vec; coat: Coat; hits: number; solid: Solid }[];
+  /** Scenes that haven't happened yet. */
+  scenes: RealmDef['scenes'];
+  friend: Friend | null;
   gates: { room: number; from: Vec; to: Vec; open: boolean; solids: Solid[] }[];
   arenaGate: Solid[];
-  /** Rooms whose second wave hasn't arrived yet. */
-  waiting: Set<number>;
+  /** The next wave due in each room that has one coming. */
+  waiting: Map<number, number>;
   bossDown: boolean;
   /** Seconds since the boss fell. The way out appears once he's had his last word. */
   sinceBoss: number;
@@ -96,13 +102,13 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-function makeFoe(w: World, kind: FoeKind | BossKind, at: Vec, room: number, elite: boolean): Foe {
+function makeFoe(w: World, kind: FoeKind | BossKind, at: Vec, room: number, elite: boolean, champion = false): Foe {
   const boss = kind in BOSSES ? BOSSES[kind as BossKind] : null;
   const stats = boss ?? FOES[kind as FoeKind];
-  const hp = Math.round(stats.hp * DIFFICULTY[w.difficulty].foeHp * (boss ? 1 : CHAPTER.hp(w.realm.chapter)) * (elite ? 1.7 : 1));
+  const hp = Math.round(stats.hp * DIFFICULTY[w.difficulty].foeHp * (boss && kind !== 'duchess' ? 1 : CHAPTER.hp(w.realm.chapter)) * (champion ? CHAMPION.hp : elite ? 1.7 : 1));
   return {
-    id: w.nextId++, kind, room, at: { ...at }, prev: { ...at }, vel: { x: 0, y: 0 }, home: { ...at }, heading: Math.PI / 2, hp, maxHp: hp, r: stats.r * (elite ? 1.15 : 1), z: 0,
-    mode: 'near', t: 0, cool: 0, age: w.random() * 6, hurt: 0, elite, awake: false, landed: false, side: w.random() < 0.5 ? 1 : -1, plan: '', turn: 0, count: 0, phase: 0, target: { ...at },
+    id: w.nextId++, kind, room, at: { ...at }, prev: { ...at }, vel: { x: 0, y: 0 }, home: { ...at }, heading: Math.PI / 2, hp, maxHp: hp, r: stats.r * (champion ? CHAMPION.r : elite ? 1.15 : 1), z: 0,
+    mode: 'near', t: 0, cool: 0, age: w.random() * 6, hurt: 0, elite, champion, awake: false, landed: false, side: w.random() < 0.5 ? 1 : -1, plan: '', turn: 0, count: 0, phase: 0, target: { ...at },
   };
 }
 
@@ -124,8 +130,8 @@ export function createWorld(realm: RealmDef, options: WorldOptions = {}): World 
   for (const { kind, at } of realm.props) {
     if (PROP_R[kind] > 0) addSolid(terrain, at, PROP_R[kind]);
     // Wide things get a wall along their front.
-    const half = kind === 'temple' ? 5.7 : kind === 'bed' ? 5 : 0;
-    if (half > 0) bar(terrain, { x: at.x - half, y: at.y - 0.5 }, { x: at.x + half, y: at.y - 0.5 });
+    const half = WIDE[kind];
+    if (half) bar(terrain, { x: at.x - half, y: at.y - 0.5 }, { x: at.x + half, y: at.y - 0.5 });
   }
   const omens = options.omens ?? [];
   const w: World = {
@@ -135,8 +141,10 @@ export function createWorld(realm: RealmDef, options: WorldOptions = {}): World 
     vases: realm.vases.map((at) => ({ at, solid: addSolid(terrain, at, 0.32) })),
     chests: realm.chests.map((c) => ({ at: c.at, open: false })),
     treats: [...realm.treats],
+    cages: realm.cages.map((c) => ({ at: c.at, coat: c.coat, hits: 0, solid: addSolid(terrain, c.at, 0.62) })),
+    scenes: [...realm.scenes], friend: null,
     gates: realm.gates.map((g) => ({ ...g, open: false, solids: bar(terrain, g.from, g.to) })),
-    arenaGate: [], waiting: new Set(realm.foes.filter((f) => f.wave === 2).map((f) => f.room)), bossDown: false, sinceBoss: 0, lastPost: realm.start, prompt: null, events: [], deeds: newDeeds(realm.id), gifts: 0,
+    arenaGate: [], waiting: new Map(realm.foes.filter((f) => f.wave === 2).map((f) => [f.room, 2])), bossDown: false, sinceBoss: 0, lastPost: realm.start, prompt: null, events: [], deeds: newDeeds(realm.id), gifts: 0,
     zapped: new Set(), nextId: 1, random: mulberry32(options.seed ?? 1),
     spawn(kind, at, room, elite = false) {
       const foe = makeFoe(w, kind, at, room, elite);
@@ -155,10 +163,19 @@ export function createWorld(realm: RealmDef, options: WorldOptions = {}): World 
       }
     },
     onFoeDown(foe) {
-      const boss = isBoss(foe);
+      const boss = foe.room === 99;
       w.deeds.felled[foe.kind] = (w.deeds.felled[foe.kind] ?? 0) + 1;
       w.events.push({ type: 'foeDown', at: { ...foe.at }, kind: foe.kind, id: foe.id });
-      w.gainXp(boss ? BOSSES[foe.kind as BossKind].xp : FOES[foe.kind as FoeKind].xp * (foe.elite ? 2 : 1));
+      w.gainXp(boss ? BOSSES[foe.kind as BossKind].xp : foe.kind === 'duchess' ? BOSSES.duchess.xp : FOES[foe.kind as FoeKind].xp * (foe.champion ? CHAMPION.xp : foe.elite ? 2 : 1));
+      if (foe.champion) for (let i = 0; i < 2; i++) w.pickups.push({ at: { x: foe.at.x + i * 0.8 - 0.4, y: foe.at.y }, age: 0 });
+      if (foe.kind === 'duchess') {
+        w.shots = [];
+        w.zones = [];
+        w.hero.safe = 2;
+        for (const f of w.foes) if (f.room < 0 && f !== foe) f.hp = 0;
+        w.events.push({ type: 'duelWon', at: { ...foe.at } });
+        return;
+      }
       if (!boss && w.random() < (omens.includes('feast') ? 0.2 : 0.09)) w.pickups.push({ at: { ...foe.at }, age: 0 });
       // Put out a spark and it spits.
       if (foe.kind === 'ember') zone(w, { look: 'fire', at: foe.at, r: 1.1, warn: 0.45, live: 0.5, damage: 12, both: true, by: 'a spark' });
@@ -185,16 +202,19 @@ export function createWorld(realm: RealmDef, options: WorldOptions = {}): World 
     },
   };
   if (omens.includes('feast')) w.hero.sardines = pocketOf(w.hero);
-  const first = realm.foes.filter((f) => f.wave !== 2);
-  for (const f of first) w.foes.push(makeFoe(w, f.kind, f.at, f.room, f.elite ?? false));
+  const first = realm.foes.filter((f) => f.wave === 1);
+  for (const f of first) w.foes.push(makeFoe(w, f.kind, f.at, f.room, f.elite ?? false, f.champion));
+  if (w.hero.friend) w.friend = newFriend(realm.start);
+  if (realm.duel) w.foes.push(makeFoe(w, 'duchess', realm.duel.at, realm.duel.room, false));
   if (omens.includes('crowd')) {
-    for (const f of first.filter((_, i) => i % 4 === 1)) w.foes.push(makeFoe(w, f.kind, slide(terrain, { x: f.at.x + 1.1, y: f.at.y + 0.7 }, 0.5), f.room, false));
+    for (const f of first.filter((f, i) => i % 4 === 1 && !f.champion)) w.foes.push(makeFoe(w, f.kind, slide(terrain, { x: f.at.x + 1.1, y: f.at.y + 0.7 }, 0.5), f.room, false));
   }
   w.foes.push(makeFoe(w, realm.boss.kind, realm.boss.at, 99, false));
   return w;
 }
 
-export const bossOf = (w: World): Foe | undefined => w.foes.find(isBoss);
+/** Whoever the fight is about: the rival if she's here and in a mood, or else the boss of the place. */
+export const bossOf = (w: World): Foe | undefined => w.foes.find((f) => f.kind === 'duchess' && f.awake && f.hp > 0) ?? w.foes.find((f) => f.room === 99);
 
 const inArena = (w: World, at: Vec, margin: number): boolean => {
   const { x, y, rx, ry } = w.realm.boss.arena;
@@ -274,21 +294,24 @@ function stepTraps(w: World): void {
 
 function stepPlaces(w: World): void {
   const { hero } = w;
-  const treat = w.treats.find((t) => dist(t, hero.at) < 0.9);
+  const treat = w.treats.find((t) => dist(t.at, hero.at) < 0.9);
   if (treat) {
     w.treats.splice(w.treats.indexOf(treat), 1);
     hero.treats += 1;
+    hero.maxHp = maxHpOf(hero);
     hero.hp = Math.min(hero.maxHp, hero.hp + 30);
-    w.events.push({ type: 'treat', at: { ...treat }, count: w.realm.treats.length - w.treats.length, of: w.realm.treats.length });
+    w.events.push({ type: 'treat', at: { ...treat.at }, count: w.realm.treats.length - w.treats.length, of: w.realm.treats.length });
     w.gainXp(18);
   }
   if (w.bossDown) w.sinceBoss += DT;
-  for (const room of w.waiting) {
+  for (const [room, wave] of w.waiting) {
     if (w.foes.some((f) => f.room === room && f.hp > 0)) continue;
-    w.waiting.delete(room);
-    const late = w.realm.foes.filter((f) => f.room === room && f.wave === 2);
+    if (w.realm.foes.some((f) => f.room === room && f.wave === wave + 1)) w.waiting.set(room, wave + 1);
+    else w.waiting.delete(room);
+    const late = w.realm.foes.filter((f) => f.room === room && f.wave === wave);
     for (const f of late) {
-      const foe = w.spawn(f.kind, f.at, room);
+      const foe = makeFoe(w, f.kind, f.at, room, f.elite ?? false, f.champion);
+      w.foes.push(foe);
       foe.awake = true;
       foe.mode = 'stun';
       foe.t = 0.8;
@@ -296,7 +319,7 @@ function stepPlaces(w: World): void {
     w.events.push({ type: 'wave', spots: late.map((f) => f.at) });
   }
   for (const gate of w.gates) {
-    if (gate.open || w.foes.some((f) => f.room === gate.room && f.hp > 0)) continue;
+    if (gate.open || w.waiting.has(gate.room) || w.foes.some((f) => f.room === gate.room && f.hp > 0)) continue;
     gate.open = true;
     for (const s of gate.solids) s.on = false;
     w.events.push({ type: 'gate', at: { x: (gate.from.x + gate.to.x) / 2, y: (gate.from.y + gate.to.y) / 2 } });
@@ -311,7 +334,19 @@ function stepPlaces(w: World): void {
   w.pickups = w.pickups.filter((p) => p.age < Infinity);
 
   // Stepping well inside the ring starts the fight, and shuts the way out.
-  const boss = bossOf(w);
+  const rival = w.foes.find((f) => f.kind === 'duchess');
+  if (rival && !rival.awake && rival.hp > 0 && dist(rival.at, hero.at) < 6.5) {
+    rival.awake = true;
+    rival.mode = 'recover';
+    rival.t = 0.8;
+    w.events.push({ type: 'bossWake', kind: 'duchess' });
+  }
+  const scene = w.scenes.find((s) => dist(s.at, hero.at) < s.r);
+  if (scene && !w.foes.some((f) => f.awake && f.hp > 0 && dist(f.at, hero.at) < 9)) {
+    w.scenes.splice(w.scenes.indexOf(scene), 1);
+    w.events.push({ type: 'scene', id: scene.id });
+  }
+  const boss = w.foes.find((f) => f.room === 99);
   if (boss && !boss.awake && boss.hp > 0 && inArena(w, hero.at, 2)) {
     boss.awake = true;
     boss.mode = 'recover';
@@ -340,12 +375,13 @@ export function step(w: World, input: InputFrame): void {
   w.deeds.seconds = w.time;
 
   stepHero(w, input);
+  if (w.friend) stepFriend(w, w.friend);
   for (const foe of w.foes) if (foe.hp > 0) (isBoss(foe) ? stepBoss : stepFoe)(w, foe);
   spreadOut(w);
   stepTraps(w);
   stepShots(w);
   stepZones(w);
-  w.foes = w.foes.filter((f) => f.hp > 0 || isBoss(f));
+  w.foes = w.foes.filter((f) => f.hp > 0 || f.room === 99);
   if (w.phase !== 'playing') return;
   stepPlaces(w);
   w.prompt = findPrompt(w);
@@ -375,6 +411,6 @@ export function takeGift(w: World, boon: BoonId): void {
 }
 
 export function saveOf(hero: Hero): HeroSave {
-  const { weapons, weapon, relics, treats, boons, level, xp, lives, sardines } = hero;
-  return structuredClone({ weapons, weapon, relics, treats, boons, level, xp, lives, sardines });
+  const { weapons, weapon, relics, treats, freed, friend, boons, level, xp, lives, sardines } = hero;
+  return structuredClone({ weapons, weapon, relics, treats, freed, friend, boons, level, xp, lives, sardines });
 }

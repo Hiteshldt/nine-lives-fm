@@ -1,10 +1,12 @@
 // Draws every picture in the game into public/art. Run with: npm run art
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { ORDER, realmOf } from '../../src/content/realms.ts';
+import { castFrames } from './cast.ts';
 import { catFrames } from './cat.ts';
 import { foeFrames } from './foes.ts';
 import { paintGround } from './ground.ts';
 import { peopleFrames } from './people.ts';
+import { mountain } from './mountain.ts';
 import { pack } from './pack.ts';
 import { Pixels, toPng } from './pixels.ts';
 import { scenerySprites } from './scenery.ts';
@@ -24,13 +26,30 @@ const save = (name: string, body: Pixels | string, base = OUT): void => {
 };
 
 const foes = foeFrames();
-const people = peopleFrames();
+const people = { ...peopleFrames(), ...castFrames() };
 const scenery = scenerySprites();
 const cat = catFrames();
 const { sheet, json, frames } = pack({ ...cat, ...foes, ...people, ...scenery }, 2048, 'atlas.png');
 save('atlas.png', sheet);
 save('atlas.json', json);
-for (const id of ORDER) save(`${id}.png`, paintGround(realmOf(id)));
+const KINDS: Record<string, number> = { olive: 2, blossom: 2, victim: 3, house: 2 };
+for (const id of ORDER) {
+  const realm = realmOf(id);
+  const ground = paintGround(realm);
+  save(`${id}.png`, ground);
+  // A small copy with everything standing on it, for the water to reflect.
+  const whole = new Pixels(ground.w, ground.h);
+  for (const { kind, at } of realm.far) { const art = scenery[`far_${kind}`]!; whole.blit(art, Math.round(at.x * 16 - art.w / 2), Math.round(at.y * 16 + 4 - art.h)); }
+  whole.blit(ground, 0, 0);
+  [...realm.props.entries()].sort((a, b) => a[1].at.y - b[1].at.y).forEach(([i, { kind, at }]) => {
+    const n = i % (KINDS[kind] ?? 1), art = scenery[n > 0 ? `${kind}_${n}` : kind]!;
+    whole.blit(art, Math.round(at.x * 16 - art.w / 2), Math.round(at.y * 16 + 4 - art.h));
+  });
+  const small = new Pixels(Math.ceil(whole.w / 4), Math.ceil(whole.h / 4));
+  for (let y = 0; y < small.h; y++) for (let x = 0; x < small.w; x++) { const f = ((y * 4 + 2) * whole.w + x * 4 + 2) * 4; if (whole.data[f + 3]! > 0) small.data.set(whole.data.subarray(f, f + 4), (y * small.w + x) * 4); }
+  if (id === 'ruins' || id === 'garden') save(`${id}_mirror.png`, small);
+}
+save('map.png', mountain());
 
 /** Puts frames side by side, for things the web page animates. */
 function strip(all: Pixels[]): Pixels {
@@ -46,9 +65,11 @@ save('body.png', body());
 save('face.png', strip([hero(false), hero(true)]));
 save('tail.png', loop(12, tail));
 save('scarf.png', loop(12, ribbon));
+save('tuna_walk.png', strip(Array.from({ length: 8 }, (_, i) => cat[`cat_walk_side_${i}`]!)));
+for (const coat of ['ginger', 'black', 'grey', 'cream', 'brown']) save(`kit_${coat}.png`, people[`kit_${coat}_sit_0`]!);
 save('talk_chorus.png', chorus());
 for (const name of ['phyllis', 'sharon', 'doorman']) save(`talk_${name}.png`, people[`${name}_0`]!);
-for (const name of ['terry', 'maureen', 'gravy', 'colin', 'bronton']) save(`talk_${name}.png`, foes[`${name}_move_0`]!);
+for (const name of ['terry', 'maureen', 'gravy', 'colin', 'bronton', 'duchess']) save(`talk_${name}.png`, (foes[`${name}_move_0`] ?? people[`${name}_move_0`])!);
 for (const name of ['w_opener', 'w_herring', 'w_pan', 'w_yarn', 'w_fork', 'r_sandals', 'r_comb', 'r_cape', 'r_mitt', 'r_helmet', 'r_bell', 'sardine', 'treat', 'heart', 'vase_0']) save(`${name}.png`, scenery[name]!);
 
 save('../icon.png', new Pixels(40, 40).rect(1, 0, 38, 40, '#e8483f').rect(0, 1, 40, 38, '#e8483f').rect(1, 1, 38, 2, '#ff9a78').blit(cat['cat_idle_down_0']!, 2, 5));

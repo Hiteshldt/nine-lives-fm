@@ -2,7 +2,7 @@ import { along, angleDelta, angleTo, dist } from './geometry.ts';
 import { breakVases, foesInArc, hurtFoe, shoot, zone } from './combat.ts';
 import { slide } from './terrain.ts';
 import { DIFFICULTY, DT, HERO, WEAPONS } from './tuning.ts';
-import type { BoonId, InputFrame, RelicId, Vec, WeaponId } from './types.ts';
+import type { BoonId, Coat, InputFrame, RelicId, Vec, WeaponId } from './types.ts';
 import type { World } from './world.ts';
 
 /** What carries over from one realm to the next, and what gets saved. */
@@ -10,8 +10,12 @@ export interface HeroSave {
   weapons: WeaponId[];
   weapon: WeaponId;
   relics: RelicId[];
-  /** Golden sardines found so far. */
+  /** Golden sardines eaten so far. Each one adds a little health. */
   treats: number;
+  /** Kittens let out so far. */
+  freed: Coat[];
+  /** Whether there's a mouse with him. */
+  friend: boolean;
   boons: Record<BoonId, number>;
   level: number;
   xp: number;
@@ -53,11 +57,11 @@ export interface Hero extends HeroSave {
 }
 
 export const newSave = (): HeroSave => ({
-  weapons: ['opener'], weapon: 'opener', relics: [], treats: 0, level: 1, xp: 0, lives: HERO.lives, sardines: HERO.sardines,
+  weapons: ['opener'], weapon: 'opener', relics: [], treats: 0, freed: [], friend: false, level: 1, xp: 0, lives: HERO.lives, sardines: HERO.sardines,
   boons: { claws: 0, fur: 0, zoomies: 0, grudge: 0, snack: 0, static: 0, arms: 0, finish: 0, feet: 0 },
 });
 
-export const maxHpOf = (save: HeroSave): number => HERO.hp + 25 * save.boons.fur;
+export const maxHpOf = (save: HeroSave): number => HERO.hp + 25 * save.boons.fur + HERO.treatHp * save.treats;
 export const pocketOf = (save: HeroSave): number => HERO.sardines + save.boons.snack;
 
 export function newHero(save: HeroSave, at: Vec): Hero {

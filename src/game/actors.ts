@@ -11,20 +11,21 @@ type Facing = 'side' | 'down' | 'up';
 
 const between = (a: Vec, b: Vec, t: number): Vec => ({ x: lerp(a.x, b.x, t) * PX, y: lerp(a.y, b.y, t) * PX });
 
+/** Null where there's no sun. Otherwise it moves through the day, so it's read afresh every time. */
 type Sun = Mood['sun'];
 
 /** A long shadow in the shape of whoever's throwing it. */
 class Cast {
   private readonly image: Phaser.GameObjects.Image;
-  private readonly length: number;
+  private readonly sun: NonNullable<Sun>;
 
   constructor(scene: Phaser.Scene, sun: NonNullable<Sun>) {
-    this.length = sun.length;
-    this.image = scene.add.image(0, 0, ATLAS, 'dot').setRotation(sun.angle).setTint(0x140f28).setTintMode(1).setAlpha(sun.alpha).setDepth(DEPTH.shadow);
+    this.sun = sun;
+    this.image = scene.add.image(0, 0, ATLAS, 'dot').setTint(0x140f28).setTintMode(1).setDepth(DEPTH.shadow);
   }
 
   follow(of: Phaser.GameObjects.Image, feet: Vec, lift: number): void {
-    this.image.setFrame(of.frame.name).setOrigin(of.originX, of.originY).setFlipX(of.flipX).setScale(of.scaleX, of.scaleY * this.length).setPosition(feet.x + lift * 0.7, feet.y + lift * 0.4).setVisible(of.visible);
+    this.image.setFrame(of.frame.name).setOrigin(of.originX, of.originY).setFlipX(of.flipX).setScale(of.scaleX, of.scaleY * this.sun.length).setRotation(this.sun.angle).setAlpha(this.sun.alpha).setPosition(feet.x + lift * 0.7, feet.y + lift * 0.4).setVisible(of.visible);
   }
 
   destroy(): void {
@@ -116,7 +117,9 @@ export const SLASH: Record<WeaponId, [number, number, number]> = {
   fork: [0xffffff, 0xfff0a0, 0x7fa8ff],
 };
 
-const HOVERS = ['shade', 'harpy', 'cherub'];
+const HOVERS = ['shade', 'harpy', 'cherub', 'bee', 'bat', 'book'];
+/** Wingbeats, in frames a second. */
+const FLAP: Record<string, number> = { harpy: 11, bee: 22, bat: 14, book: 9 };
 
 export class FoeView {
   readonly at: Vec = { x: 0, y: 0 };
@@ -153,7 +156,7 @@ export class FoeView {
     if (Math.abs(hx) > 0.15) this.flip = hx < 0;
     const boss = foe.kind in BOSSES;
     const hovers = !this.solid;
-    let frame = `${this.name}_move_${hovers ? Math.floor(this.clock * (foe.kind === 'harpy' ? 11 : 6)) % 4 : Math.floor(this.walked / (boss ? 9 : 4.5) + (boss ? this.clock * 1.4 : 0)) % 4}`;
+    let frame = `${this.name}_move_${hovers ? Math.floor(this.clock * (FLAP[foe.kind] ?? 6)) % 4 : Math.floor(this.walked / (boss && foe.kind !== 'duchess' ? 9 : 4.5) + (boss ? this.clock * 1.4 : 0)) % 4}`;
     if (foe.mode === 'windup' && foe.plan !== 'argue') frame = `${this.name}_windup_0`;
     else if (foe.mode === 'strike' || (foe.mode === 'recover' && foe.kind === 'statue' && foe.t > 0.7)) frame = `${this.name}_strike_${Math.floor(this.clock * 12) % 2}`;
     else if (foe.mode === 'stun' && boss) frame = `${this.name}_stun_${Math.floor(this.clock * 7) % 2}`;
@@ -167,7 +170,7 @@ export class FoeView {
     const lift = foe.z * PX + (hovers ? 7 + Math.sin(this.clock * 3) * 2 : 0);
     const shake = foe.mode === 'windup' ? Math.sin(this.clock * 60) * (boss ? 1.2 : 0.8) : 0;
     const squash = foe.hurt > 0 && !beaten ? 1 + foe.hurt * 0.8 : 1;
-    const grow = foe.elite ? 1.25 : 1;
+    const grow = foe.champion ? 1.9 : foe.elite ? 1.25 : 1;
     const cx = size.cx / size.w;
     this.sprite
       .setFrame(frame)
@@ -188,6 +191,57 @@ export class FoeView {
 
   destroy(): void {
     this.sprite.destroy();
+    this.shadow.destroy();
+    this.cast?.destroy();
+  }
+}
+
+/** Crumb, or a kitten: something small that keeps up. */
+export class Follower {
+  /** Feet, in world pixels. */
+  readonly at: Vec;
+  readonly image: Phaser.GameObjects.Image;
+  private readonly shadow: Phaser.GameObjects.Image;
+  private readonly cast: Cast | null;
+  private readonly name: string;
+  private readonly seed = Math.random() * 9;
+  private clock = 0;
+  private flip = false;
+
+  constructor(scene: Phaser.Scene, name: string, at: Vec, sun: Sun) {
+    this.name = name;
+    this.at = { ...at };
+    this.cast = sun && new Cast(scene, sun);
+    this.shadow = scene.add.image(0, 0, ATLAS, 'shadow').setDepth(DEPTH.shadow).setScale(0.6, 0.6);
+    const still = name === 'crumb' ? 'crumb_idle_0' : `${name}_sit_0`;
+    this.image = scene.add.image(at.x, at.y, ATLAS, still).setOrigin(0.5, name === 'crumb' ? 21 / 24 : 21 / 24);
+  }
+
+  /** Puts it somewhere. How it looks follows from how far it had to go. */
+  put(to: Vec, dt: number, pose: 'free' | 'clash' | 'nap' = 'free'): void {
+    this.clock += dt;
+    const moved = Math.hypot(to.x - this.at.x, to.y - this.at.y);
+    if (Math.abs(to.x - this.at.x) > 0.15) this.flip = to.x < this.at.x;
+    Object.assign(this.at, to);
+    const running = dt > 0 && moved / dt > 12;
+    const beat = (n: number, fps: number): number => Math.floor((this.clock + this.seed) * fps) % n;
+    const still = this.name === 'crumb' ? 'idle' : 'sit';
+    const frame = pose === 'clash' ? 'clash_0' : pose === 'nap' && still === 'sit' ? `nap_${beat(2, 1.2)}` : running ? `run_${beat(4, 14)}` : `${still}_${beat(2, 2.2)}`;
+    const hop = running ? Math.abs(Math.sin((this.clock + this.seed) * 13)) * 3 : 0;
+    this.image.setFrame(`${this.name}_${frame}`).setFlipX(this.flip).setPosition(this.at.x, this.at.y - hop).setDepth(DEPTH.standing(this.at.y));
+    this.shadow.setPosition(this.at.x, this.at.y);
+    this.cast?.follow(this.image, this.at, hop);
+  }
+
+  /** Runs after something, but not faster than its legs go. */
+  chase(target: Vec, dt: number, near: number): void {
+    const [dx, dy] = [target.x - this.at.x, target.y - this.at.y], d = Math.hypot(dx, dy);
+    const step = d > 260 ? d : Math.min(Math.max(0, d - near), (90 + d * 1.6) * dt);
+    this.put(d < 0.01 ? this.at : { x: this.at.x + (dx / d) * step, y: this.at.y + (dy / d) * step }, dt);
+  }
+
+  destroy(): void {
+    this.image.destroy();
     this.shadow.destroy();
     this.cast?.destroy();
   }

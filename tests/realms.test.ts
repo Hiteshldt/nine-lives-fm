@@ -14,6 +14,8 @@ describe.each(ORDER)('the realm "%s"', (id) => {
   const realm = realmOf(id);
   const reach = (w: World, to: Vec, near = 1.1): boolean => route(w.terrain, realm.start, to, near) !== null;
 
+  const gated = realm.gates.map((g) => g.room);
+
   it('has nothing standing inside something else or over the edge', () => {
     const w = createWorld(realm);
     expect(blocked(w.terrain, realm.start, HERO.r)).toBe(false);
@@ -21,22 +23,33 @@ describe.each(ORDER)('the realm "%s"', (id) => {
     for (const p of [...realm.posts, ...realm.people.map((q) => q.at), ...realm.chests.map((c) => c.at)]) expect(blocked(w.terrain, p, 0.2), `${p.x},${p.y}`).toBe(false);
   });
 
+  it('is a long road with plenty on it', () => {
+    let length = 0;
+    const main = realm.stops.filter((s) => !s.side).map((s) => s.at);
+    main.forEach((p, i) => { if (i > 0) length += Math.hypot(p.x - main[i - 1]!.x, p.y - main[i - 1]!.y); });
+    expect(length).toBeGreaterThan(200);
+    expect(realm.foes.length).toBeGreaterThan(70);
+    expect(realm.treats).toHaveLength(3);
+    expect(realm.cages).toHaveLength(3);
+  });
+
   it('lets you reach everything once the gates are open', () => {
     const w = createWorld(realm);
-    openGates(w, [1, 3, 5]);
-    for (const to of [...realm.posts, ...realm.people.map((p) => p.at), ...realm.chests.map((c) => c.at), realm.boss.at, realm.exit, ...realm.treats, ...realm.traps.map((t) => t.at)]) expect(reach(w, to), `${to.x},${to.y}`).toBe(true);
+    openGates(w, gated);
+    for (const c of w.cages) c.solid.on = false;
+    const all = [...realm.posts, ...[...realm.people, ...realm.chests, ...realm.cages, ...realm.treats, ...realm.traps].map((q) => q.at), realm.boss.at, realm.exit];
+    for (const to of all) expect(reach(w, to), `${to.x},${to.y}`).toBe(true);
     for (const f of realm.foes) expect(reach(w, f.at, 1.4), `${f.kind} at ${f.at.x},${f.at.y}`).toBe(true);
   });
 
-  it('keeps each gate shut until its room is clear', () => {
-    const shut = createWorld(realm);
-    expect(reach(shut, realm.foes.find((f) => f.room === 3)!.at)).toBe(false);
-    openGates(shut, [1]);
-    expect(reach(shut, realm.foes.find((f) => f.room === 3)!.at, 1.4)).toBe(true);
-    expect(reach(shut, realm.foes.find((f) => f.room === 5)!.at)).toBe(false);
-    openGates(shut, [3]);
-    expect(reach(shut, realm.foes.find((f) => f.room === 5)!.at, 1.4)).toBe(true);
-    expect(reach(shut, realm.boss.at)).toBe(false);
+  it('keeps each gate shut until its room is clear, with no way round', () => {
+    const w = createWorld(realm);
+    for (const room of gated) {
+      const next = realm.stops.find((s) => !s.side && s.room > room)?.at ?? realm.boss.at;
+      expect(reach(w, next, 2), `past room ${room}`).toBe(false);
+      openGates(w, [room]);
+      expect(reach(w, next, 2), `into the room after ${room}`).toBe(true);
+    }
   });
 
   it('has room to fight the boss', () => {

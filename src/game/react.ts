@@ -10,6 +10,7 @@ import type { Stage } from './stage.ts';
 const BITS: Record<FoeKind, number[]> = {
   pot: [0xc86a3c, 0xec9558, 0x8f3f2c], snake: [0x6fd08a, 0x2f8a5b, 0xff7fb0], bones: [0xf0e6d0, 0xcdbda4, 0xb8323f], shade: [0xa5f2dc, 0x4fc8b8, 0xffffff], harpy: [0xe58fae, 0xb0558a, 0xe8a23c],
   cherub: [0xffffff, 0xffd766, 0xffc9a8], statue: [0xb9b3d2, 0xe5b040, 0x8d86ac], satyr: [0x7a4a34, 0xe0a070, 0x7fb562], hedge: [0x4a8a48, 0x86bf5a, 0xe8486a], ember: [0xff8a2c, 0xffd04a, 0xe8402c], golem: [0xc8843c, 0xf4c468, 0x7a7a90],
+  crab: [0xf0603c, 0xff9a6a, 0xffe0c0], bee: [0xffd24a, 0x3a2a2c, 0xffffff], bat: [0x7a5aa8, 0xb08ae0, 0x3a2a5c], book: [0xfff6e2, 0xb8323f, 0xffd76a],
 };
 const PUFFS = ['puff_1', 'puff_2', 'puff_3'];
 
@@ -109,6 +110,31 @@ export function react(stage: Stage, e: SimEvent, w: World): void {
       for (const at of e.spots) { fx.ripple(at, 1.6, 0xff7a5a, 0.5); fx.show('burst', at, { life: 0.45, add: false, lift: 22, scale: 0.8 }); fx.burst(at, 14, [0x8a6448, 0xd9c39c, 0xffffff], { speed: 70, up: 70, gravity: 220, life: 0.8 }); }
       stage.jolt(6);
       break;
+    case 'clash':
+      fx.show('ring', e.at, { life: 0.3, scale: 1.2, tint: 0xffe08a, lift: 10 });
+      fx.show('cross', e.at, { life: 0.3, scale: 0.8, lift: 12 });
+      fx.ripple(e.at, 3.2, 0xffe08a, 0.35);
+      wave(e.at, 3.6, 4, 0.35);
+      stage.jolt(2.5);
+      break;
+    case 'freed':
+      fx.burst(e.at, 20, [0xc9a24a, 0x8a6a3c, 0xffe6a0], { speed: 130, up: 80, gravity: 300, life: 0.8, sprite: 'shard' });
+      fx.burst(e.at, 16, [0xff7aa8, 0xffc0d8, 0xffffff], { speed: 60, up: 70, gravity: -10, life: 1.5, sprite: 'heart' });
+      fx.show('stars', e.at, { life: 0.9, scale: 1.3, lift: 14 });
+      wave(e.at, 6, 6, 0.6);
+      stage.flash = 0.2;
+      stage.jolt(5);
+      stage.follow(e.coat, e.at);
+      break;
+    case 'duelWon':
+      stage.jolt(10);
+      stage.flash = 0.25;
+      lens.kick(0.08, 1.4);
+      wave(e.at, 14, 12, 1);
+      fx.show('nova', e.at, { life: 0.8, scale: 1.8, lift: 16 });
+      fx.burst(e.at, 40, [0xffffff, 0xe8dcff, 0xffd76a], { speed: 150, up: 90, gravity: 60, life: 1.6, sprite: ['puff_1', 'puff_2'] });
+      fx.orbsFrom(e.at, 24, 0xffe08a);
+      break;
     case 'bossWake': stage.jolt(8); lens.kick(0.05, 0.8); wave(bossOf(w)!.at, 12, 9, 0.9); break;
     case 'bossPhase': { const { at } = bossOf(w)!; stage.jolt(10); stage.flash = 0.3; lens.kick(0.06, 1); wave(at, 14, 12, 1); fx.show('nova', at, { life: 0.7, scale: 2.6, lift: 30 }); fx.show('ember', at, { life: 0.8, scale: 2.4, lift: 30 }); break; }
     case 'bossStun': {
@@ -185,6 +211,8 @@ export function hitStop(e: SimEvent): number {
   if (e.type === 'foeDown') return 0.075;
   if (e.type === 'clang') return 0.09;
   if (e.type === 'hurtHero') return 0.1;
+  if (e.type === 'freed') return 0.12;
+  if (e.type === 'duelWon') return 0.4;
   if (e.type === 'bossDown') return 0.6;
   if (e.type === 'saved') return HERO.mercy * 0.4;
   return 0;

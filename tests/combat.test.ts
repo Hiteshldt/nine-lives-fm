@@ -5,16 +5,21 @@ import { dist } from '../src/sim/geometry.ts';
 import { newSave } from '../src/sim/hero.ts';
 import { addSolid } from '../src/sim/terrain.ts';
 import { DT, FOES, HERO, TRAPS, WEAPONS } from '../src/sim/tuning.ts';
-import { NO_INPUT, type FoeKind, type InputFrame, type WeaponId } from '../src/sim/types.ts';
-import { createWorld, offerGifts, step, takeGift, type World } from '../src/sim/world.ts';
+import { NO_INPUT, type FoeKind, type InputFrame, type RealmDef, type SimEvent, type WeaponId } from '../src/sim/types.ts';
+import { createWorld, offerGifts, saveOf, step, takeGift, type World } from '../src/sim/world.ts';
 
-/** An empty stretch of the first realm with one foe in it, or none. */
+const [WIDE, HIGH] = [80, 70];
+/** A flat field with nothing in it. The boss is a long way off, minding his own business. */
+const FIELD: RealmDef = {
+  ...realmOf('ruins'), width: WIDE, height: HIGH, cells: Uint8Array.from({ length: WIDE * HIGH }, (_, i) => (i % WIDE > 2 && i % WIDE < WIDE - 3 && i > WIDE * 3 && i < WIDE * (HIGH - 3) ? 1 : 0)),
+  start: { x: 34, y: 35 }, posts: [], props: [], far: [], vases: [], foes: [], chests: [], traps: [], treats: [], cages: [], people: [], scenes: [], gates: [], stops: [], rides: [], duel: null,
+  boss: { kind: 'terry', at: { x: 70, y: 10 }, arena: { x: 70, y: 10, rx: 5, ry: 5 } }, exit: { x: 70, y: 6 },
+};
+
+/** The field with one foe in it, or none. */
 function ring(foe?: FoeKind, away = 1.3, weapon: WeaponId = 'opener'): World {
-  const w = createWorld(realmOf('ruins'), { seed: 5, hero: { ...newSave(), weapons: [weapon], weapon } });
+  const w = createWorld(FIELD, { seed: 5, hero: { ...newSave(), weapons: [weapon], weapon } });
   w.foes = [];
-  w.waiting.clear();
-  w.vases = [];
-  Object.assign(w.hero.at, { x: 34, y: 35 });
   if (foe) w.spawn(foe, { x: 34 + away, y: 35 }, 1);
   return w;
 }
@@ -142,7 +147,7 @@ describe('the floor', () => {
       const w = createWorld(realmOf(id), { seed: 3 });
       w.foes = [];
       expect(w.treats).toHaveLength(3);
-      Object.assign(w.hero.at, w.treats[0]!);
+      Object.assign(w.hero.at, w.treats[0]!.at);
       step(w, NO_INPUT);
       expect(w.treats).toHaveLength(2);
       expect(w.hero.treats).toBe(1);
@@ -217,6 +222,108 @@ describe('being a cat', () => {
       takeGift(w, gifts[0]!);
     }
   });
+});
+
+/** Plays the field with some of its parts swapped, and keeps everything that happened. */
+function stageIn(parts: Partial<RealmDef>, hero = {}): { w: World; seen: SimEvent[]; wait: (seconds: number, input?: Partial<InputFrame>) => void } {
+  const w = createWorld({ ...FIELD, ...parts }, { seed: 5, hero: { ...newSave(), ...hero } });
+  const seen: SimEvent[] = [];
+  return { w, seen, wait: (seconds, input = {}) => { for (let t = 0; t < seconds; t += DT) { step(w, { ...NO_INPUT, ...input }); seen.push(...w.events); } } };
+}
+const spot = (x: number, y = 0): { x: number; y: number } => ({ x: 34 + x, y: 35 + y });
+
+describe('the road', () => {
+  it('sends in each wave when the last one is down, and only opens the gate after all of them', () => {
+    const { w, seen, wait } = stageIn({ foes: [{ kind: 'pot', at: spot(20), room: 2, wave: 1 }, { kind: 'pot', at: spot(20), room: 2, wave: 2 }, { kind: 'snake', at: spot(20), room: 2, wave: 3, champion: true }], gates: [{ room: 2, from: spot(30, -4), to: spot(30, 4) }] });
+    for (const wave of [1, 2, 3]) {
+      expect(w.gates[0]!.open, `before wave ${wave} is down`).toBe(false);
+      const here = w.foes.filter((f) => f.room === 2);
+      expect(here).toHaveLength(1);
+      expect(here[0]!.champion).toBe(wave === 3);
+      here[0]!.hp = 0;
+      wait(0.1);
+    }
+    expect(w.gates[0]!.open).toBe(true);
+    expect(seen.filter((e) => e.type === 'wave')).toHaveLength(2);
+  });
+
+  it('gives a champion a lot more to say for itself', () => {
+    const { w } = stageIn({ foes: [{ kind: 'bones', at: spot(20), room: 2, wave: 1 }, { kind: 'bones', at: spot(24), room: 2, wave: 1, champion: true }] });
+    expect(w.foes[1]!.maxHp).toBeGreaterThan(w.foes[0]!.maxHp * 4);
+    expect(w.foes[1]!.r).toBeGreaterThan(w.foes[0]!.r);
+  });
+
+  it('plays each scene once, and nobody starts a fight before it', () => {
+    const { w, seen, wait } = stageIn({ foes: [{ kind: 'bones', at: spot(6), room: 2, wave: 1 }], scenes: [{ id: 'crumb', at: spot(4), r: 3, room: 2 }] });
+    wait(1);
+    expect(w.foes[0]!.awake).toBe(false);
+    wait(0.5, { x: 1 });
+    wait(1);
+    expect(seen.filter((e) => e.type === 'scene')).toEqual([{ type: 'scene', id: 'crumb' }]);
+    expect(w.foes[0]!.awake).toBe(true);
+  });
+});
+
+describe('small friends', () => {
+  it('lets a kitten out when he hits the cage, and remembers it', () => {
+    const { w, seen, wait } = stageIn({ cages: [{ at: spot(1.4), room: 1, coat: 'ginger' }] });
+    for (let i = 0; i < 6; i++) wait(0.5, { attack: true, aim: 0 });
+    expect(seen.filter((e) => e.type === 'freed')).toHaveLength(1);
+    expect(saveOf(w.hero).freed).toEqual(['ginger']);
+    expect(w.cages[0]!.solid.on).toBe(false);
+  });
+
+  it('will not open a cage in the middle of a fight', () => {
+    const { w, wait } = stageIn({ cages: [{ at: spot(1.4), room: 1, coat: 'ginger' }], foes: [{ kind: 'statue', at: spot(5), room: 1, wave: 1 }] });
+    w.hero.safe = 99;
+    w.foes[0]!.awake = true;
+    w.foes[0]!.mode = 'recover';
+    w.foes[0]!.t = 99;
+    for (let i = 0; i < 5; i++) wait(0.5, { attack: true, aim: 0 });
+    expect(w.hero.freed).toEqual([]);
+  });
+
+  it('has a mouse who startles whatever is after him', () => {
+    const { w, seen, wait } = stageIn({ foes: [{ kind: 'bones', at: spot(3), room: 1, wave: 1 }] }, { friend: true });
+    expect(w.friend).not.toBeNull();
+    w.hero.safe = 99;
+    let stunned = false;
+    for (let t = 0; t < 8 && !stunned; t += 0.1) { wait(0.1); stunned = w.foes[0]!.mode === 'stun'; }
+    expect(seen.some((e) => e.type === 'clash')).toBe(true);
+    expect(stunned).toBe(true);
+    expect(stageIn({}).w.friend).toBeNull();
+  });
+});
+
+describe('a crab', () => {
+  const swipe = (behind: boolean): World => {
+    const w = ring('crab', 1.4);
+    const crab = w.foes[0]!;
+    Object.assign(crab, { awake: true, mode: 'near', cool: 9, heading: behind ? 0 : Math.PI });
+    step(w, { ...NO_INPUT, attack: true, aim: 0 });
+    for (let t = 0; t < 0.3; t += DT) { crab.heading = behind ? 0 : Math.PI; step(w, NO_INPUT); }
+    return w;
+  };
+  it('has a shell in front', () => expect(swipe(false).foes[0]!.hp).toBe(swipe(false).foes[0]!.maxHp));
+  it('has nothing behind', () => expect(swipe(true).foes[0]!.hp).toBeLessThan(swipe(true).foes[0]!.maxHp));
+});
+
+describe('the rival', () => {
+  it('wakes up when he gets close, takes a beating, and leaves the gate open behind her', () => {
+    const { w, seen, wait } = stageIn({ duel: { room: 3, at: spot(5) }, gates: [{ room: 3, from: spot(30, -4), to: spot(30, 4) }] });
+    wait(0.1);
+    expect(seen.some((e) => e.type === 'bossWake' && e.kind === 'duchess')).toBe(true);
+    w.hero.safe = 999;
+    const her = w.foes.find((f) => f.kind === 'duchess')!;
+    her.hp = 1;
+    for (let t = 0; t < 40 && her.hp > 0; t += DT) { Object.assign(w.hero.at, { x: her.at.x - 1, y: her.at.y }); step(w, { ...NO_INPUT, attack: true, aim: 0 }); seen.push(...w.events); }
+    wait(0.1);
+    expect(seen.some((e) => e.type === 'duelWon')).toBe(true);
+    expect(w.gates[0]!.open).toBe(true);
+    expect(w.bossDown).toBe(false);
+  });
+
+  it('turns up twice', () => expect(ORDER.filter((id) => realmOf(id).duel)).toEqual(['garden', 'forge']));
 });
 
 describe('fairness', () => {

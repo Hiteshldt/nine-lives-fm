@@ -1,9 +1,11 @@
 import type { Sound } from './audio/sound.ts';
 import { ORDER, realmOf } from './content/realms.ts';
+import { PLAYS } from './content/plays.ts';
 import { BOSSES_SAY, CHATS, REMARKS, type Speaker } from './content/story.ts';
 import { writtenVerse } from './content/verses.ts';
+import { Director } from './game/director.ts';
 import { hitStop } from './game/react.ts';
-import { Sunbeam, theft } from './game/scenes.ts';
+import { pile, Sunbeam, theft } from './game/scenes.ts';
 import type { Stage } from './game/stage.ts';
 import type { Controls } from './input/controls.ts';
 import { FOOT } from './shared/spriteSize.ts';
@@ -16,7 +18,7 @@ import type { BossKind, Difficulty, OmenKind, RealmId, SimEvent, Vec } from './s
 import { bossOf, createWorld, LAST_WORDS, offerGifts, saveOf, step, takeGift, type World } from './sim/world.ts';
 import type { Totals, Ui } from './ui/ui.ts';
 
-const SAVE_KEY = 'tuna-save-2';
+const SAVE_KEY = 'tuna-save-3';
 /** The line of the last scene in which he goes to sleep. */
 const NAP_LINE = 1;
 
@@ -37,9 +39,9 @@ interface Parts {
 }
 
 const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
-const freshTotals = (): Totals => ({ seconds: 0, felled: 0, deaths: 0, vases: 0, treats: 0 });
+const freshTotals = (): Totals => ({ seconds: 0, felled: 0, deaths: 0, vases: 0, treats: 0, kittens: 0 });
 /** Who makes what noise when they open their mouths. */
-const VOICES: Record<BossKind, [string, number]> = { terry: ['grumble', 0.75], maureen: ['hiss', 0.9], gravy: ['bark', 0.9], colin: ['oaf', 0.95], bronton: ['grumble', 0.6] };
+const VOICES: Record<BossKind, [string, number]> = { terry: ['grumble', 0.75], maureen: ['hiss', 0.9], gravy: ['bark', 0.9], colin: ['oaf', 0.95], bronton: ['grumble', 0.6], duchess: ['meow', 0.62] };
 
 /** Runs the adventure: steps the rules, then tells the picture, the sound and the page what happened. */
 export class Session {
@@ -59,6 +61,9 @@ export class Session {
   private busy = false;
   /** The boss whose last scene is due. Timed by the game's clock, so pausing can't skip it. */
   private beaten: { kind: BossKind; at: Vec } | null = null;
+  /** A scene that starts as soon as this step is over, or a moment later. */
+  private due: { id: string; at: Vec; wait: number } | null = null;
+  private director: Director | null = null;
 
   constructor(parts: Parts) {
     this.p = parts;
@@ -71,6 +76,10 @@ export class Session {
     ui.onPause = () => this.pause();
     ui.onUse = () => controls.press('use');
     ui.onSpeak = (who, loud) => this.voice(who, loud);
+    stage.onNoise = (what, at) => {
+      if (what === 'thunder') sound.play('thunder', { gain: 0.5, rate: 0.7 });
+      else sound.play('meow', { gain: 0.5, rate: 1.9, from: at, ear: this.world.hero.at });
+    };
     stage.onCaught = () => sound.play('tick', { gain: 0.22, rate: 1.5 });
     ui.onTick = () => sound.tick();
     ui.setMuted(sound.muted);
@@ -120,7 +129,7 @@ export class Session {
   private load(): Journey | null {
     try {
       const saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null') as Journey | null;
-      return saved && ORDER.includes(saved.realm) && Array.isArray(saved.hero?.weapons) && typeof saved.hero.treats === 'number' ? saved : null;
+      return saved && ORDER.includes(saved.realm) && Array.isArray(saved.hero?.weapons) && Array.isArray(saved.hero.freed) ? saved : null;
     } catch {
       return null;
     }
@@ -138,6 +147,7 @@ export class Session {
     this.world = this.newWorld();
     this.focus = null;
     this.beaten = null;
+    this.due = null;
     this.spare = 0;
     this.pace = 1;
     stage.build(this.world);
@@ -157,7 +167,7 @@ export class Session {
     };
     if (opening) {
       this.setMode('scene');
-      this.focus = { x: 12, y: 35.6 };
+      this.focus = { x: start.x, y: start.y - 0.4 };
       const skip = theft(stage, this.world, {
         say: (text, loud) => ui.bubble(text, () => this.over('tuna'), 1.2, loud),
         sound: (name, gain, rate) => sound.play(name, { ...(gain ? { gain } : {}), ...(rate ? { rate } : {}) }),
@@ -229,19 +239,20 @@ export class Session {
     totals.deaths += deeds.deaths;
     totals.vases += deeds.vases;
     totals.treats = this.world.hero.treats;
+    totals.kittens = this.world.hero.freed.length;
   }
 
   private async leaveRealm(): Promise<void> {
     const { ui, sound, stage } = this.p;
     this.count();
     const verse = this.verse();
-    const { deeds, realm, treats } = this.world;
+    const { deeds, realm, treats, cages } = this.world;
     this.setMode('scene');
     sound.hush(true);
     await stage.eye(false, 0.6);
     this.setMode('menu');
     sound.win();
-    ui.showVerse(verse, { seconds: deeds.seconds, felled: totalFelled(deeds), deaths: deeds.deaths, vases: deeds.vases, treats: realm.treats.length - treats.length }, realm.treats.length, () => {
+    ui.showVerse(verse, { seconds: deeds.seconds, felled: totalFelled(deeds), deaths: deeds.deaths, vases: deeds.vases, treats: realm.treats.length - treats.length, kittens: cages.filter((c) => !c.solid.on).length }, this.journey.realm, () => {
       // The next realm may take a moment to arrive. A second click mustn't turn two pages.
       if (this.busy) return;
       sound.page();
@@ -257,19 +268,21 @@ export class Session {
     this.count();
     localStorage.removeItem(SAVE_KEY);
     const beam = new Sunbeam(stage, { x: at.x, y: at.y + 0.5 }, 1.6, 2);
+    const leave = pile(stage, { x: at.x, y: at.y + 0.7 }, this.world.hero.freed, (name, gain = 0.5, rate = 1) => sound.play(name, { gain, rate }));
     stage.shade = 0xa898c8;
     sound.play('level', { gain: 0.8, rate: 0.8 });
     sound.setPurr(true);
     const end = (): void => {
       clearTimeout(timer);
       beam.destroy();
+      leave();
       stage.shade = null;
       sound.setPurr(false);
       this.setMode('menu');
       sound.win();
-      ui.showEnding(this.verse(), this.journey.totals, ORDER.reduce((n, id) => n + realmOf(id).treats.length, 0), () => this.title());
+      ui.showEnding(this.verse(), this.journey.totals, this.world.hero.freed, () => this.title());
     };
-    const timer = window.setTimeout(end, 5200);
+    const timer = window.setTimeout(end, 9500);
     ui.watch(end);
   }
 
@@ -281,6 +294,7 @@ export class Session {
     ui.frame();
     sound.setPurr(this.mode === 'play' && world.hero.napping);
     if (this.mode !== 'play') {
+      if (this.mode === 'scene') this.director?.tick(dt);
       if (this.mode !== 'title') stage.draw(world, 1, this.mode === 'scene' ? dt : 0, this.focus);
       return;
     }
@@ -297,6 +311,10 @@ export class Session {
       if (world.phase === 'over') this.gone();
     }
     if (this.mode !== 'play') return;
+    if (this.due && (this.due.wait -= dt) <= 0) {
+      void this.perform(this.due.id, this.due.at);
+      return;
+    }
     if (this.beaten && world.sinceBoss > LAST_WORDS - 0.1) {
       this.lastWords(this.beaten);
       return;
@@ -312,6 +330,27 @@ export class Session {
     sound.setHeat(boss?.awake && boss.hp > 0 ? 2 : fighting ? 1 : 0);
     ui.update(world, world.prompt ? stage.toPage(world.prompt.at, 44) : null, boss?.awake && boss.hp > 0 ? boss : null);
     if (world.time > 9) ui.hint(false);
+  }
+
+  /** Puts on one of the little plays along the way. */
+  private async perform(id: string, at: Vec): Promise<void> {
+    const { stage, ui, sound } = this.p;
+    this.due = null;
+    const play = PLAYS[id];
+    if (!play) return;
+    this.setMode('scene');
+    const d = new Director(stage, this.world, {
+      bubble: (text, where, seconds, loud) => ui.bubble(text, where, seconds, loud),
+      sound: (name, gain, rate) => sound.play(name, { ...(gain ? { gain } : {}), ...(rate ? { rate } : {}) }),
+      focus: (spot) => { this.focus = spot; },
+    });
+    this.director = d;
+    ui.watch(() => d.skip());
+    await play(d, at);
+    d.close();
+    this.director = null;
+    this.focus = null;
+    this.resume();
   }
 
   private lastWords({ kind, at }: { kind: BossKind; at: Vec }): void {
@@ -406,6 +445,13 @@ export class Session {
         });
         break;
       }
+      case 'scene': this.due = { id: e.id, at: this.world.realm.scenes.find((s) => s.id === e.id)!.at, wait: 0 }; break;
+      case 'duelWon':
+        this.pace = 0.25;
+        sound.enter(world.realm.id);
+        this.due = { id: world.realm.id === 'garden' ? 'wonGarden' : 'wonForge', at: { ...e.at }, wait: 1 };
+        break;
+      case 'freed': ui.remark(REMARKS.freed[(world.hero.freed.length - 1) % REMARKS.freed.length]!, 2); break;
       case 'bossStun': ui.remark(REMARKS.stun[e.kind], 1.8); break;
       case 'bossDown':
         this.pace = 0.16;

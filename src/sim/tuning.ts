@@ -18,7 +18,9 @@ export const HERO = {
   /** Stand still this long and he falls asleep. Sleeping heals. He is a cat. */
   napAfter: 3.2,
   napHeals: 5,
-  xpFor: (level: number): number => 34 + 27 * (level - 1),
+  xpFor: (level: number): number => 40 + 42 * (level - 1),
+  /** Each golden sardine makes him this much tougher, for good. */
+  treatHp: 5,
 };
 
 /** Each realm is a bit tougher than the last, because by then so is he. */
@@ -71,6 +73,10 @@ export const FOES: Record<FoeKind, FoeStats> = {
   hedge: { hp: 120, r: 0.55, speed: 1.9, damage: 20, windup: 0.6, recover: 0.9, range: 2.2, xp: 14, steady: true },
   ember: { hp: 48, r: 0.32, speed: 3.6, damage: 15, windup: 0.55, recover: 1.1, range: 7, xp: 11 },
   golem: { hp: 230, r: 0.62, speed: 1.8, damage: 26, windup: 0.8, recover: 1.5, range: 5, xp: 26, steady: true },
+  crab: { hp: 60, r: 0.42, speed: 3.2, damage: 15, windup: 0.45, recover: 0.8, range: 2, xp: 9 },
+  bee: { hp: 20, r: 0.26, speed: 4.6, damage: 9, windup: 0.4, recover: 0.7, range: 3.4, xp: 4, flies: true },
+  bat: { hp: 24, r: 0.28, speed: 4.4, damage: 11, windup: 0.42, recover: 0.8, range: 3.6, xp: 5, flies: true },
+  book: { hp: 84, r: 0.42, speed: 2.8, damage: 16, windup: 0.6, recover: 1, range: 7, xp: 14, flies: true },
   statue: { hp: 210, r: 0.6, speed: 1.7, damage: 32, windup: 0.9, recover: 1.2, range: 2.4, xp: 26, steady: true },
 };
 
@@ -79,6 +85,7 @@ export const BOSSES: Record<BossKind, { hp: number; r: number; speed: number; xp
   maureen: { hp: 3200, r: 0.9, speed: 2, xp: 70 },
   gravy: { hp: 4200, r: 1.15, speed: 2.8, xp: 80 },
   colin: { hp: 5200, r: 1.25, speed: 1.7, xp: 90 },
+  duchess: { hp: 1100, r: 0.5, speed: 4.2, xp: 45 },
   bronton: { hp: 6200, r: 1.2, speed: 1.6, xp: 100 },
 };
 
@@ -106,11 +113,18 @@ export const TRAPS: Record<Trap['kind'], { r: number; warn: number; live: number
   bolt: { r: 1.15, warn: 0.85, live: 0.14, damage: 18, by: 'the weather' },
 };
 
+/** Half the width of things too wide for one circle. They get a row of them. */
+export const WIDE: Partial<Record<PropKind, number>> = { temple: 5.7, bed: 5, house: 2.3, stall: 1.6, boat: 1.8, bookcase: 1.5 };
+
+/** What makes a champion: bigger, slower to anger, much harder to move. */
+export const CHAMPION = { hp: 5.5, damage: 1.45, r: 1.7, xp: 5 };
+
 /** Footprints of scenery. Zero means you can walk through it. */
 export const PROP_R: Record<PropKind, number> = {
   column: 0.46, stump: 0.44, olive: 0.42, cypress: 0.36, rock: 0.5, brazier: 0.34, bust: 0.4, altar: 0.9, temple: 0,
   blossom: 0.42, topiary: 0.5, fountain: 1.25, victim: 0.42, rosebush: 0.45, lantern: 0.3, arch: 0,
   anvil: 0.55, furnace: 1.2, lavarock: 0.55, chains: 0.3, cog: 0.7, swords: 0.5,
+  house: 0, stall: 0, well: 0.8, boat: 0, wall: 0.56, gazebo: 0, bench: 0.6, hive: 0.4, hedgewall: 0.56, tomb: 0.7, bonewall: 0.56, cart: 0.7, pipes: 0.6, crane: 0.5, bookcase: 0, globe: 0.6, cloudwall: 0.56,
   spike: 0.42, skulls: 0.44, mushroom: 0.3, crystal: 0.42, deadtree: 0.36, coffin: 0.5,
   goldcolumn: 0.46, harp: 0.5, cloudbush: 0.4, orb: 0.36, slipper: 0.9, bed: 0, lamp: 0.5,
 };

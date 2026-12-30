@@ -24,13 +24,16 @@ export const NO_INPUT: InputFrame = { x: 0, y: 0, aim: null, attack: false, powe
 export type RealmId = 'ruins' | 'garden' | 'below' | 'forge' | 'above';
 export type WeaponId = 'opener' | 'herring' | 'yarn' | 'pan' | 'fork';
 export type RelicId = 'sandals' | 'comb' | 'cape' | 'mitt' | 'helmet' | 'bell';
-export type FoeKind = 'pot' | 'snake' | 'bones' | 'shade' | 'harpy' | 'cherub' | 'statue' | 'satyr' | 'hedge' | 'ember' | 'golem';
-export type BossKind = 'terry' | 'maureen' | 'gravy' | 'colin' | 'bronton';
+export type FoeKind = 'pot' | 'snake' | 'bones' | 'shade' | 'harpy' | 'cherub' | 'statue' | 'satyr' | 'hedge' | 'ember' | 'golem' | 'crab' | 'bee' | 'bat' | 'book';
+export type BossKind = 'terry' | 'maureen' | 'gravy' | 'colin' | 'bronton' | 'duchess';
+/** The colours a kitten can be. */
+export type Coat = 'ginger' | 'black' | 'grey' | 'cream' | 'brown';
 export type Difficulty = 'house' | 'alley' | 'lion';
 export type BoonId = 'claws' | 'fur' | 'zoomies' | 'grudge' | 'snack' | 'static' | 'arms' | 'finish' | 'feet';
 export type { OmenKind } from '../shared/verse.ts';
 
 export type PropKind =
+  | 'house' | 'stall' | 'well' | 'boat' | 'wall' | 'gazebo' | 'bench' | 'hive' | 'hedgewall' | 'tomb' | 'bonewall' | 'cart' | 'pipes' | 'crane' | 'bookcase' | 'globe' | 'cloudwall'
   | 'column' | 'stump' | 'olive' | 'cypress' | 'rock' | 'brazier' | 'bust' | 'altar' | 'temple'
   | 'blossom' | 'topiary' | 'fountain' | 'victim' | 'rosebush' | 'lantern' | 'arch'
   | 'spike' | 'skulls' | 'mushroom' | 'crystal' | 'deadtree' | 'coffin'
@@ -45,6 +48,9 @@ export interface Trap {
   phase: number;
 }
 
+/** Things out at sea, or whatever the sea is here. Nobody can reach them. They're for looking at. */
+export type FarKind = 'ship' | 'colossus' | 'whale' | 'islet' | 'giantskull' | 'chimney' | 'moonboat';
+
 export interface RealmDef {
   id: RealmId;
   chapter: number;
@@ -56,18 +62,26 @@ export interface RealmDef {
   /** Scratching posts: they heal, refill sardines and are where a new life begins. */
   posts: Vec[];
   props: { kind: PropKind; at: Vec }[];
+  far: { kind: FarKind; at: Vec }[];
   vases: Vec[];
-  /** A second wave climbs out once the first one is down. */
-  foes: { kind: FoeKind; at: Vec; room: number; elite?: boolean; wave?: 2 }[];
+  /** Later waves turn up once the one before is down. A champion is very large and has something to prove. */
+  foes: { kind: FoeKind; at: Vec; room: number; wave: number; elite?: boolean; champion?: boolean }[];
   chests: { at: Vec; room: number; gives: { weapon: WeaponId } | { relic: RelicId } }[];
   traps: Trap[];
   /** Golden sardines, hidden about the place. */
-  treats: Vec[];
+  treats: { at: Vec; room: number }[];
+  /** Kittens the gods have tidied away. */
+  cages: { at: Vec; room: number; coat: Coat }[];
   people: { id: string; at: Vec }[];
+  /** Spots where something happens the first time he gets there. Nobody in the room picks a fight until it has. */
+  scenes: { id: string; at: Vec; r: number; room: number }[];
   /** A gate opens once everything in its room has been dealt with. */
   gates: { room: number; from: Vec; to: Vec }[];
-  /** The rooms you have to clear, in order. The others are worth a look. */
-  path: number[];
+  /** Every place in walking order. The ones off to the side are worth a look. */
+  stops: { room: number; at: Vec; side: boolean }[];
+  /** Places that move while you fight on them. */
+  rides: { room: number; at: Vec }[];
+  duel: { room: number; at: Vec } | null;
   boss: { kind: BossKind; at: Vec; arena: { x: number; y: number; rx: number; ry: number } };
   exit: Vec;
 }
@@ -101,6 +115,10 @@ export type SimEvent =
   | { type: 'gate'; at: Vec }
   | { type: 'wave'; spots: Vec[] }
   | { type: 'talk'; id: string }
+  | { type: 'scene'; id: string }
+  | { type: 'freed'; at: Vec; coat: Coat; count: number; of: number }
+  | { type: 'clash'; at: Vec }
+  | { type: 'duelWon'; at: Vec }
   | { type: 'nap' }
   | { type: 'swap'; weapon: WeaponId }
   | { type: 'bossWake'; kind: BossKind }
@@ -110,6 +128,6 @@ export type SimEvent =
   | { type: 'leave' };
 
 /** How each boss makes a fool of itself. */
-export type BossSlip = 'wall' | 'mirror' | 'argue' | 'lens' | 'yawn';
-export type ShotLook = 'soul' | 'arrow' | 'fire' | 'spark' | 'yarn' | 'shard' | 'venom' | 'coal';
+export type BossSlip = 'wall' | 'mirror' | 'argue' | 'lens' | 'yawn' | 'preen';
+export type ShotLook = 'soul' | 'arrow' | 'fire' | 'spark' | 'yarn' | 'shard' | 'venom' | 'coal' | 'letter';
 export type ZoneLook = 'slam' | 'bolt' | 'fire' | 'rock' | 'ring' | 'charge' | 'spikes' | 'thorn' | 'geyser' | 'gaze';

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
-import type { Vec } from '../sim/types.ts';
+import type { Coat, Vec } from '../sim/types.ts';
 import type { World } from '../sim/world.ts';
+import { Follower } from './actors.ts';
 import { ATLAS, DEPTH, PX } from './art.ts';
 import type { Stage } from './stage.ts';
 
@@ -37,7 +38,7 @@ export interface Cues {
  */
 export function theft(stage: Stage, w: World, cues: Cues): () => void {
   const { hero } = w;
-  const home = { x: 12, y: 36.6 };
+  const home = { x: w.realm.start.x, y: w.realm.start.y + 0.6 };
   Object.assign(hero, { at: { ...home }, prev: { ...home }, napping: true, heading: 0 });
   stage.shade = 0xd9b0a8;
   stage.snap({ x: home.x, y: home.y - 1.5 });
@@ -102,4 +103,41 @@ export function theft(stage: Stage, w: World, cues: Cues): () => void {
   });
   at(7.5, end);
   return end;
+}
+
+/**
+ * How it ends. Room for one more, and then for another sixteen. Everyone he let out turns up, finds a warm bit, and
+ * goes to sleep. Returns a way to clear them off again.
+ */
+export function pile(stage: Stage, at: Vec, kittens: Coat[], sound: Cues['sound']): () => void {
+  const { sun } = stage;
+  const [x, y] = [at.x * PX, at.y * PX];
+  const crowd = ['crumb', ...kittens.map((c) => `kit_${c}`)].map((name, i, all) => {
+    const a = (i / all.length) * Math.PI * 2 + 0.5, ring = i % 2 ? 1.45 : 1;
+    return { who: new Follower(stage, name, { x: x + (i % 2 ? 230 : -230), y: y + 20 + (i % 5) * 16 }, sun), to: { x: x + Math.cos(a) * 34 * ring, y: y + 6 + Math.sin(a) * 15 * ring }, after: 0.4 + i * 0.32, down: false };
+  });
+  const her = stage.add.image(x + 230, y + 4, ATLAS, 'duchess_move_0').setOrigin(0.5, 38 / 44).setFlipX(true);
+  let t = 0;
+  const step = (_time: number, ms: number): void => {
+    const dt = Math.min(ms, 50) / 1000;
+    t += dt;
+    for (const c of crowd) {
+      if (t < c.after) { c.who.put(c.who.at, dt); continue; }
+      if (c.down) { c.who.put(c.to, dt, 'nap'); if (Math.random() < dt * 0.25) stage.fx.bit('z', c.to.x + 4, c.to.y - 12, { vx: 6, vy: -12, life: 1.5, tint: 0xffffff }); continue; }
+      c.who.chase(c.to, dt, 0);
+      if (Math.hypot(c.who.at.x - c.to.x, c.who.at.y - c.to.y) > 1.5) continue;
+      c.down = true;
+      if (Math.random() < 0.5) sound('meow', 0.2, 1.9);
+    }
+    // She's only stopping for a minute.
+    const k = Math.min(1, Math.max(0, (t - 1.6) / 3.2));
+    const [hx, moving] = [x + 230 - 178 * (1 - (1 - k) ** 1.6), k > 0 && k < 1];
+    her.setPosition(hx, y + 4).setDepth(DEPTH.standing(y + 4)).setFrame(moving ? `duchess_move_${Math.floor(t * 10) % 4}` : k < 1 ? 'duchess_move_0' : t < 6 ? `duchess_sit_${Math.floor(t * 2) % 2}` : 'duchess_stun_0');
+  };
+  stage.events.on('update', step);
+  return () => {
+    stage.events.off('update', step);
+    for (const c of crowd) c.who.destroy();
+    her.destroy();
+  };
 }

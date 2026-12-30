@@ -26,7 +26,8 @@ const wave = (phase: number, offset = 0): number => Math.sin((phase + offset) * 
 
 // One character per pixel. The two ears and the streak down the nose stay
 // aligned as the head bobs. The scarf and paws move independently.
-const fur = {
+export type Fur = Record<'k' | 'w' | 's' | 'n' | 'v' | 'r' | 'b' | 'h' | 'y' | 'J', string>;
+const TUNA: Fur = {
   k: '#17132c',
   w: '#fff9db',
   s: '#eab890',
@@ -110,7 +111,11 @@ const walk = [
   ['.ww....ww..', '.www...ww..', '.......www.'],
   ['.ww....www.', '.ww....www.', '.www...www.'],
 ];
-export function drawCat(f: Facing, o: CatPose): Pixels {
+/** The same head with nothing on it. */
+const bare = (rows: string[]): string[] => rows.map((row, y) => (y < 3 ? '' : y > 13 ? row : [...row].map((c, x) => ('ryhJb'.includes(c) && y < 9 ? (y === 3 ? '.' : x < 9 ? 'w' : 'n') : c)).join('')));
+
+/** `hat` is off for every cat but one. */
+export function drawCat(f: Facing, o: CatPose, fur: Fur = TUNA, hat = true): Pixels {
   const p = new Pixels(CAT_SIZE.w, CAT_SIZE.h),
     cx = CAT_SIZE.w / 2,
     g = CAT_SIZE.ground;
@@ -136,14 +141,15 @@ export function drawCat(f: Facing, o: CatPose): Pixels {
       p.text(legs, fur, x, g - 3);
     }
     p.text(['..nnnnwwwww..', '.nvnnnnwwwww.', 'nvnnnnwwwwwww', 'wwnnwwwwwwwww', 'wwwwwwwwwwwww', 'wssssssssssw.'], fur, x, y - 1);
-    if (fast || o.leap) p.text(['rrrrb..', '..rrrrb', '....bbb'], fur, x - 3, y - 3);
+    if (hat && (fast || o.leap)) p.text(['rrrrb..', '..rrrrb', '....bbb'], fur, x - 3, y - 3);
   } else {
     p.text(['..nnnnww..', '.nvnnnwww.', '.nnnnwwww.', 'nnnnnwwwws', 'nnnnnwwwws', '.nnnwwwws.'], fur, cx - 5, y - 1);
     const d = Math.round(wave(o.phase) * Math.min(o.swing, 2));
     for (const sign of [-1, 1]) p.text(['sww', 'www', 'www'], fur, cx - 1 + sign * 3, g - 3 - Math.max(0, sign * d) - (o.leap ? 1 : 0));
   }
-  if (rear) p.text(['.rrrrrrrr.', 'rrrrrrrrrb', 'rrrhrrrrrb', 'rrrrrhrrrb', 'rrrrrrrrbb', 'rbrrrbrrbb', 'bb.rbb.bb.'], fur, cx - 5, y - 1 + (o.swing ? i % 2 : 0));
-  p.text(rear ? back : profile ? side : front, fur, hx, hy);
+  if (rear && hat) p.text(['.rrrrrrrr.', 'rrrrrrrrrb', 'rrrhrrrrrb', 'rrrrrhrrrb', 'rrrrrrrrbb', 'rbrrrbrrbb', 'bb.rbb.bb.'], fur, cx - 5, y - 1 + (o.swing ? i % 2 : 0));
+  const head = rear ? back : profile ? side : front;
+  p.text(hat ? head : bare(head), fur, hx, hy);
   if (o.blink && !rear) {
     for (const a of profile ? [8, 13] : [5, 11]) p.rect(hx + a, hy + 9, 1, 3, a > 9 ? fur.n : fur.w).rect(hx + a - 1, hy + 11, 3, 1, fur.k);
   }
@@ -171,6 +177,7 @@ export function catFrames(): Record<string, Pixels> {
 function nap(breath: number): Pixels {
   const p = new Pixels(CAT_SIZE.w, CAT_SIZE.h);
   const g = CAT_SIZE.ground;
+  const fur = TUNA;
   p.paint(ellipse(18, g - 5 - breath * 0.5, 10, 5.4 + breath * 0.5), fur.w).paint(both(ellipse(20, g - 7, 8, 4.4), ellipse(18, g - 5, 10, 5.6)), fur.n);
   p.paint(ellipse(10.5, g - 5, 4.8, 4), fur.w).paint(poly([6, g - 6], [6.4, g - 12], [10, g - 8]), fur.w).paint(poly([11, g - 8], [14.6, g - 12], [15, g - 6]), fur.n);
   p.rect(7, g - 5, 3, 1, fur.k).rect(12, g - 5, 3, 1, fur.k).set(10, g - 3, fur.s);

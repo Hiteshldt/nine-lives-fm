@@ -31,6 +31,10 @@ const VOICES: Record<FoeKind, { warn: Shout; down: Shout; hit: string }> = {
   hedge: { warn: ['leaves', 0.8, 0.9], down: ['leaves', 0.6, 1], hit: 'leaves' },
   ember: { warn: ['fire', 1.6, 0.5], down: ['fire', 1.1, 0.8], hit: 'fire' },
   golem: { warn: ['clank', 0.5, 0.5], down: ['fall', 0.8, 0.9], hit: 'clank' },
+  crab: { warn: ['clank', 1.7, 0.25], down: ['rubble', 1.8, 0.6], hit: 'clank' },
+  bee: { warn: ['spell', 1.9, 0.25], down: ['pop', 1.6, 0.5], hit: 'hit' },
+  bat: { warn: ['squawk', 1.7, 0.2], down: ['squawk', 1.4, 0.3], hit: 'hit' },
+  book: { warn: ['page', 0.7, 0.9], down: ['page', 0.5, 1], hit: 'page' },
 };
 const BOSS_VOICES: Record<BossKind, { shout: Shout; stun: Shout }> = {
   terry: { shout: ['roar', 0.85, 0.9], stun: ['dizzy', 1, 0.7] },
@@ -38,6 +42,7 @@ const BOSS_VOICES: Record<BossKind, { shout: Shout; stun: Shout }> = {
   gravy: { shout: ['bark', 0.75, 0.9], stun: ['howl', 1, 0.7] },
   colin: { shout: ['oaf', 0.8, 0.9], stun: ['dizzy', 0.8, 0.7] },
   bronton: { shout: ['roar', 0.65, 0.9], stun: ['snore', 1, 1.2] },
+  duchess: { shout: ['hiss', 0.75, 0.9], stun: ['meow', 0.6, 0.8] },
 };
 const BOOMS: Record<ZoneLook, Shout> = {
   slam: ['slam', 1, 0.75], bolt: ['crack', 1, 0.6], fire: ['fire', 1, 0.45], rock: ['rubble', 0.9, 0.8], ring: ['slam', 0.8, 0.55], charge: ['dash', 1, 0],
@@ -156,7 +161,7 @@ export class Sound {
 
   /** A boss brings their own band. */
   boss(kind: BossKind): void {
-    this.cue([kind]);
+    this.cue([kind === 'duchess' ? 'maureen' : kind]);
   }
 
   silence(): void {
@@ -369,7 +374,7 @@ export class Sound {
       case 'saved': this.play('meow', { gain: 0.7 }); this.play('level', { gain: 0.6 }); break;
       case 'dash': this.play('dash', { gain: 0.5 }); break;
       case 'shot':
-        if (e.look !== 'yarn') this.play({ soul: 'soul', arrow: 'arrow', fire: 'fire', spark: 'spell', shard: 'stone', coal: 'fire', venom: 'hiss' }[e.look], { gain: 0.45, from: e.at, ear });
+        if (e.look !== 'yarn') this.play({ soul: 'soul', arrow: 'arrow', fire: 'fire', spark: 'spell', shard: 'stone', coal: 'fire', venom: 'hiss', letter: 'page' }[e.look], { gain: 0.45, from: e.at, ear });
         break;
       case 'clang': this.play('pan', { gain: 0.9, rate: 1.2 }); break;
       case 'boom': if (!(e.look === 'fire' && e.r < 2)) say(BOOMS[e.look], e.at); if (e.look === 'slam' && e.r > 2) this.play('rubble', { gain: 0.4, from: e.at, ear }); break;
@@ -383,6 +388,9 @@ export class Sound {
       case 'eat': this.play('eat', { gain: 0.8 }); if (Math.random() < 0.25) this.play('burp', { gain: 0.5, delay: 0.7, rate: 1.5 }); break;
       case 'swap': this.play('stab', { gain: 0.35 }); break;
       case 'level': this.play('level', { gain: 0.8 }); this.play('bell', { gain: 0.6, rate: 1.2 }); break;
+      case 'clash': this.play('pan', { gain: 0.6, rate: 1.6, from: e.at, ear }); break;
+      case 'freed': this.play('smash', { gain: 0.7 }); this.play('gate', { gain: 0.5, rate: 1.5 }); this.play('meow', { gain: 0.7, rate: 1.9, delay: 0.15 }); this.play('level', { gain: 0.6, delay: 0.2, rate: 1.2 }); break;
+      case 'duelWon': this.play('boom', { gain: 0.8 }); this.play('shriek', { gain: 0.4, rate: 1.3 }); this.play('riches', { gain: 0.6, delay: 0.4 }); break;
       case 'gate': this.play('gate', { gain: 0.8 }); this.play('bell', { gain: 0.5, delay: 0.2 }); break;
       case 'wave': this.play('gong', { gain: 0.5, rate: 1.2 }); this.play('rubble', { gain: 0.5, delay: 0.05 }); break;
       case 'bossWake': this.boss(e.kind); this.shout(e.kind); this.play('gong', { gain: 0.8 }); break;

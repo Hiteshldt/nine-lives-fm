@@ -16,9 +16,13 @@ export function loadArt(scene: Phaser.Scene): void {
   loadRealm(scene, 'ruins');
 }
 
+/** Places where the water is clear enough to see yourself in. */
+const SHINY: RealmId[] = ['ruins', 'garden'];
+
 export function loadRealm(scene: Phaser.Scene, id: RealmId): void {
   scene.load.setPath('art/');
   if (!scene.textures.exists(id)) scene.load.image(id, `${id}.png`);
+  if (SHINY.includes(id) && !scene.textures.exists(`${id}-mirror`)) scene.load.image(`${id}-mirror`, `${id}_mirror.png`);
 }
 
 /** Draw order, back to front. Standing things sort by where their feet are. */

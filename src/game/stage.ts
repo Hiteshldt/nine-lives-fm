@@ -4,24 +4,27 @@ import { PROP_R } from '../sim/tuning.ts';
 import type { PropKind, RealmDef, RealmId, SimEvent, Vec } from '../sim/types.ts';
 import { bossOf, LAST_WORDS, type World } from '../sim/world.ts';
 import { FOOT } from '../shared/spriteSize.ts';
-import { FoeView, HeroView } from './actors.ts';
+import { FoeView, Follower, HeroView } from './actors.ts';
 import { ATLAS, DEPTH, loadArt, loadRealm, MOODS, PX, VFX, type Mood } from './art.ts';
+import { Critters } from './critters.ts';
 import { Fx } from './fx.ts';
 import { Grass } from './grass.ts';
+import { Guide, nextGoal } from './guide.ts';
+import { weatherAt, type Weather } from './hours.ts';
 import { Lens } from './lens.ts';
 import { Lighting } from './lighting.ts';
-import { drawGates, drawHealth, drawPointer, drawZones, SHOT_GLOW } from './marks.ts';
+import { drawChampions, drawGates, drawHealth, drawPointer, drawZones, SHOT_GLOW } from './marks.ts';
 import { react } from './react.ts';
 import { Sea } from './sea.ts';
 import { Sky } from './sky.ts';
 
 /** Scenery big enough to hide a cat behind. */
-const TALL: PropKind[] = ['column', 'olive', 'cypress', 'temple', 'deadtree', 'coffin', 'goldcolumn', 'cloudbush', 'harp', 'bed', 'lamp', 'spike', 'bust', 'blossom', 'topiary', 'fountain', 'victim', 'lantern', 'arch', 'furnace', 'chains', 'cog'];
+const TALL: PropKind[] = ['column', 'olive', 'cypress', 'temple', 'deadtree', 'coffin', 'goldcolumn', 'cloudbush', 'harp', 'bed', 'lamp', 'spike', 'bust', 'blossom', 'topiary', 'fountain', 'victim', 'lantern', 'arch', 'furnace', 'chains', 'cog', 'house', 'stall', 'well', 'gazebo', 'crane', 'bookcase', 'globe', 'pipes', 'wall', 'hedgewall', 'bonewall', 'cloudwall', 'tomb'];
 /** Too wide or too odd a shape to throw a long shadow. */
-const FLAT: PropKind[] = ['temple', 'bed', 'fountain', 'arch', 'slipper', 'altar', 'furnace'];
-const EITHER_WAY: PropKind[] = ['olive', 'cypress', 'rock', 'mushroom', 'crystal', 'deadtree', 'cloudbush', 'skulls', 'blossom', 'rosebush', 'topiary', 'lavarock', 'victim', 'anvil', 'swords'];
+const FLAT: PropKind[] = ['temple', 'bed', 'fountain', 'arch', 'slipper', 'altar', 'furnace', 'house', 'stall', 'boat', 'gazebo', 'bookcase', 'wall', 'hedgewall', 'bonewall', 'cloudwall', 'bench'];
+const EITHER_WAY: PropKind[] = ['olive', 'cypress', 'rock', 'mushroom', 'crystal', 'deadtree', 'cloudbush', 'skulls', 'blossom', 'rosebush', 'topiary', 'lavarock', 'victim', 'anvil', 'swords', 'stall', 'boat', 'bench', 'hive', 'tomb', 'cart', 'crane'];
 /** Scenery that comes in more than one version, and how many. */
-const KINDS: Partial<Record<PropKind, number>> = { olive: 2, blossom: 2, victim: 3 };
+const KINDS: Partial<Record<PropKind, number>> = { olive: 2, blossom: 2, victim: 3, house: 2 };
 /** Things that give off light: colour, size, and whether it flickers. */
 const LIT: Partial<Record<PropKind, { tint: number; size: 'glow_big' | 'glow_mid' | 'glow_small'; scale: number; lift: number; flicker: boolean }>> = {
   brazier: { tint: 0xffc88a, size: 'glow_big', scale: 1, lift: 26, flicker: true },
@@ -35,6 +38,12 @@ const LIT: Partial<Record<PropKind, { tint: number; size: 'glow_big' | 'glow_mid
   lavarock: { tint: 0xff9a5a, size: 'glow_mid', scale: 0.9, lift: 8, flicker: true },
   anvil: { tint: 0xffb070, size: 'glow_mid', scale: 0.8, lift: 24, flicker: true },
 };
+/** Side of a square of scenery that's shown or hidden together, in tiles. */
+const PLOT = 10;
+/** Things further than this from the middle of the picture don't get one, in tiles. */
+const NEARBY = 27;
+/** How far apart kittens follow, in steps of his trail. */
+const APART = 7;
 const CLIPPINGS: Record<RealmId, number[]> = { ruins: [0xb4c862, 0x7f9a48], garden: [0x93d873, 0x4fa85c, 0xff8ab8], below: [0x8f74d8, 0x4fe0c4], forge: [0x9a5a44, 0xff7a2c], above: [0xd4f6e4, 0x8fd0b8] };
 
 /** Draws a World. It never changes one. */
@@ -49,10 +58,35 @@ export class Stage extends Phaser.Scene {
   /** Called with how many beads of light have just reached him. */
   onCaught: (n: number) => void = () => {};
   private mood!: Mood;
+  /** The sun as it is right now. Every shadow reads from this one. */
+  sun: { angle: number; length: number; alpha: number } | null = null;
   hero!: HeroView;
   private foes = new Map<number, FoeView>();
   private shots = new Map<number, Phaser.GameObjects.Image>();
+  /** Scenery by plot. Only the plots on screen are switched on. */
+  private plots = new Map<number, Phaser.GameObjects.Image[]>();
+  private shown = new Set<number>();
+  private corner = '';
+  private casts = new Set<Phaser.GameObjects.Image>();
   private tall: Phaser.GameObjects.Image[] = [];
+  private far: { image: Phaser.GameObjects.Image; y: number; ride: number }[] = [];
+  private cages: { cage: Phaser.GameObjects.Image; kitten: Phaser.GameObjects.Image | null }[] = [];
+  /** Actors in a scene, in world pixels, so scenery can get out of their way too. */
+  extras: Vec[] = [];
+  private crumb: Follower | null = null;
+  private kittens: Follower[] = [];
+  /** Where he's just been, in world pixels. The kittens walk in his footsteps. */
+  private trail: Vec[] = [];
+  private critters!: Critters;
+  private guide!: Guide;
+  private arrow: { at: number; way: number | null } = { at: -1, way: null };
+  private weather!: Weather;
+  /** How far along the road the light thinks he is. Catches up slowly, so it never jumps. */
+  private hour = 0;
+  private untilThunder = 6;
+  /** Called when there's thunder, and when a kitten wants to be found. */
+  onNoise: (what: 'thunder' | 'mew', at: Vec) => void = () => {};
+  private untilMew = 3;
   private lamps: { x: number; y: number; kind: PropKind }[] = [];
   private flames: Phaser.GameObjects.Image[] = [];
   private fountains: Phaser.GameObjects.Image[] = [];
@@ -132,7 +166,7 @@ export class Stage extends Phaser.Scene {
     this.sea?.destroy();
     this.sky?.destroy();
     this.sea = new Sea(this, realm, this.view.w, this.view.h);
-    this.sky = new Sky(this, realm.id, this.view.w, this.view.h);
+    this.sky = new Sky(this, this.weather, this.view.w, this.view.h);
   }
 
   /** Fetches a realm's pictures. Finished straight away if they're already here. */
@@ -153,6 +187,13 @@ export class Stage extends Phaser.Scene {
     this.children.removeAll(true);
     this.foes.clear();
     this.shots.clear();
+    this.plots.clear();
+    this.shown.clear();
+    this.casts.clear();
+    this.corner = '';
+    this.kittens = [];
+    this.trail = [];
+    this.crumb = null;
     this.tall = [];
     this.lamps = [];
     this.flames = [];
@@ -162,6 +203,11 @@ export class Stage extends Phaser.Scene {
     this.mood = MOODS[realm.id];
     this.size = { w: realm.width * PX, h: realm.height * PX };
     this.realm = realm;
+    this.guide = new Guide(w);
+    this.hour = 0;
+    this.arrow = { at: -1, way: null };
+    this.weather = weatherAt(realm.id, 0);
+    this.sun = this.mood.sun && { ...this.weather.sun };
     this.sea = null;
     this.sky = null;
     this.openAir(realm);
@@ -171,21 +217,29 @@ export class Stage extends Phaser.Scene {
     this.light.resize(this.view.w, this.view.h);
     this.fx = new Fx(this);
 
+    this.far = realm.far.map(({ kind, at }) => ({ image: this.add.image(at.x * PX, at.y * PX, ATLAS, `far_${kind}`).setOrigin(0.5, 0.965).setDepth(-2 + at.y / 1000), y: at.y * PX, ride: ['ship', 'moonboat', 'whale'].includes(kind) ? 2.4 : 0 }));
     for (const [i, { kind, at }] of realm.props.entries()) {
       const n = i % (KINDS[kind] ?? 1);
       const frame = n > 0 ? `${kind}_${n}` : kind;
       const image = this.stand(frame, at, 4).setFlipX(EITHER_WAY.includes(kind) && i % 3 === 0);
-      const { sun } = this.mood;
-      if (sun && !FLAT.includes(kind)) this.add.image(image.x, image.y - 3, ATLAS, frame).setOrigin(0.5, 1).setFlipX(image.flipX).setRotation(sun.angle).setScale(1, sun.length).setTint(0x140f28).setTintMode(1).setAlpha(sun.alpha).setDepth(DEPTH.shadow);
+      const plot = this.plot(at);
+      plot.push(image);
+      if (this.sun && !FLAT.includes(kind)) {
+        const cast = this.add.image(image.x, image.y - 3, ATLAS, frame).setOrigin(0.5, 1).setFlipX(image.flipX).setTint(0x140f28).setTintMode(1).setDepth(DEPTH.shadow);
+        this.casts.add(cast);
+        plot.push(cast);
+      }
       if (kind === 'blossom') this.trees.push({ x: image.x, y: image.y - 50 });
       if (kind === 'fountain') this.fountains.push(image);
       if (TALL.includes(kind)) this.tall.push(image);
-      if (!['temple', 'bed', 'arch', 'fountain'].includes(kind)) this.add.image(at.x * PX, at.y * PX, ATLAS, 'shadow').setDepth(DEPTH.shadow).setScale(Math.max(0.8, image.width / 34), 1);
+      if (!['temple', 'bed', 'arch', 'fountain', 'house', 'gazebo', 'wall', 'hedgewall', 'bonewall', 'cloudwall'].includes(kind)) plot.push(this.add.image(at.x * PX, at.y * PX, ATLAS, 'shadow').setDepth(DEPTH.shadow).setScale(Math.max(0.8, image.width / 34), 1));
       if (LIT[kind]) this.lamps.push({ x: at.x * PX, y: at.y * PX, kind });
       if (kind === 'brazier') this.flames.push(this.add.image(at.x * PX, at.y * PX - 19, VFX, 'fx_flame_0').setOrigin(0.5, 1).setScale(0.8).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.standing(at.y * PX) + 0.1));
     }
-    for (const t of realm.traps) this.add.image(t.at.x * PX, t.at.y * PX, ATLAS, `trap_${t.kind}`).setDepth(DEPTH.shadow - 0.5);
-    this.treats = realm.treats.map((at) => this.add.image(at.x * PX, at.y * PX, ATLAS, 'treat').setDepth(DEPTH.standing(at.y * PX)));
+    for (const t of realm.traps) this.plot(t.at).push(this.add.image(t.at.x * PX, t.at.y * PX, ATLAS, `trap_${t.kind}`).setDepth(DEPTH.shadow - 0.5));
+    for (const plot of this.plots.values()) for (const image of plot) image.setVisible(false);
+    this.cages = realm.cages.map(({ at, coat }) => ({ cage: this.stand('cage', at, 6), kitten: this.stand(`kit_${coat}_sit_0`, at, 0).setDepth(DEPTH.standing(at.y * PX) - 0.3) }));
+    this.treats = realm.treats.map(({ at }) => this.add.image(at.x * PX, at.y * PX, ATLAS, 'treat').setDepth(DEPTH.standing(at.y * PX)));
     this.vases = realm.vases.map((at, i) => this.stand(`vase_${i % 3}`, at, 3));
     this.chests = realm.chests.map((c) => this.stand('chest', c.at, 4));
     this.posts = realm.posts.map((at) => this.stand('post', at, 6));
@@ -193,9 +247,41 @@ export class Stage extends Phaser.Scene {
     this.portal = this.add.image(realm.exit.x * PX, realm.exit.y * PX, ATLAS, 'portal').setDepth(DEPTH.floor).setVisible(false);
     this.grass = new Grass(this, realm, (x, y) => realm.props.some((p) => Math.abs(p.at.x - x) < Math.max(0.5, PROP_R[p.kind]) && Math.abs(p.at.y - y) < Math.max(0.35, PROP_R[p.kind] * 0.7)) || realm.traps.some((t) => dist(t.at, { x, y }) < 1.1));
     if (this.lens.quality < 2) this.grass.limit = 240;
-    this.hero = new HeroView(this, this.mood.sun);
+    this.hero = new HeroView(this, this.sun);
+    this.critters = new Critters(this, realm);
     this.drift = this.mood.drift.flatMap((of) => Array.from({ length: of.count }, (_, i) => ({ image: this.add.image(0, 0, ATLAS, of.sprite).setTint(of.tints[i % of.tints.length]!).setScale(of.size ?? 1).setBlendMode(of.add ? Phaser.BlendModes.ADD : Phaser.BlendModes.NORMAL).setDepth(DEPTH.effects - 0.5), of, x: Math.random() * 800, y: Math.random() * 500, seed: Math.random() * 9 })));
     this.snap(w.hero.at);
+  }
+
+  private plot(at: Vec): Phaser.GameObjects.Image[] {
+    const key = Math.floor(at.x / PLOT) + Math.floor(at.y / PLOT) * 1000;
+    const found = this.plots.get(key) ?? [];
+    this.plots.set(key, found);
+    return found;
+  }
+
+  /** Switches scenery on as it comes into view, and off again behind. */
+  private unveil(): void {
+    const { scrollX, scrollY } = this.cameras.main;
+    const side = PLOT * PX;
+    // Things are drawn upwards from their feet, so look further down than up.
+    const [x0, x1, y0, y1] = [Math.floor((scrollX - 60) / side), Math.floor((scrollX + this.view.w + 60) / side), Math.floor((scrollY - 40) / side), Math.floor((scrollY + this.view.h + 130) / side)];
+    const corner = `${x0},${x1},${y0},${y1}`;
+    if (corner !== this.corner) {
+      this.corner = corner;
+      const now = new Set<number>();
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (this.plots.has(x + y * 1000)) now.add(x + y * 1000);
+      for (const key of this.shown) if (!now.has(key)) for (const image of this.plots.get(key)!) image.setVisible(false);
+      for (const key of now) if (!this.shown.has(key)) for (const image of this.plots.get(key)!) image.setVisible(true);
+      this.shown = now;
+    }
+    const { sun } = this;
+    if (sun) for (const key of this.shown) for (const image of this.plots.get(key)!) if (this.casts.has(image)) image.setRotation(sun.angle).setScale(1, sun.length).setAlpha(sun.alpha);
+  }
+
+  /** Somebody to tag along. */
+  follow(coat: string, at: Vec): void {
+    this.kittens.push(new Follower(this, `kit_${coat}`, { x: at.x * PX, y: at.y * PX + 6 }, this.sun));
   }
 
   private stand(sprite: string, at: Vec, sink: number): Phaser.GameObjects.Image {
@@ -231,22 +317,30 @@ export class Stage extends Phaser.Scene {
     this.drawFoes(w, alpha, dt);
     this.drawThings(w);
     this.moveCamera(w, dt, focus);
+    this.unveil();
+    this.passTime(w, dt);
     const { scrollX, scrollY } = this.cameras.main;
 
     const t = this.clock;
-    this.sea?.draw(scrollX, scrollY, t);
-    this.sky?.draw(scrollX, scrollY, t);
+    this.sea?.draw(scrollX, scrollY, t, this.weather);
+    this.sky?.draw(scrollX, scrollY, t, this.weather);
+    this.drawFriends(w, alpha, dt);
     const feet = [this.hero.at, ...[...this.foes.values()].filter((f) => f.solid).map((f) => f.at)];
     this.grass.draw({ x: scrollX, y: scrollY, w: this.view.w, h: this.view.h }, t, dt, feet);
 
     this.fx.begin();
+    drawChampions(this.fx, w, t);
     drawZones(this.fx, w, this.hero.at, t);
     drawGates(this.fx, w, t);
     const caught = this.fx.draw(dt, this.hero.at);
     if (caught > 0) this.onCaught(caught);
     drawHealth(this.fx, w, (kind) => FOOT[kind]!.ground);
-    if (!focus) drawPointer(this.fx, w, this.hero.at, t);
-    this.drawLight(w);
+    if (!focus) {
+      // The way changes slowly, so there's no need to ask on every frame.
+      if (t > this.arrow.at + 0.2 || t < this.arrow.at) this.arrow = { at: t, way: this.guide.way(w.hero.at, nextGoal(w)) };
+      if (this.arrow.way !== null) drawPointer(this.fx, w, this.hero.at, t, this.arrow.way);
+    }
+    this.drawLight(w, dt);
     this.drawAir(dt);
     this.flash = Math.abs(this.flash) < 0.01 ? 0 : this.flash - Math.sign(this.flash) * dt * 0.9;
     if (this.flash !== 0 && !this.calm) this.fx.pen.fillStyle(this.flash > 0 ? 0xffffff : 0xff2a1a, Math.min(0.5, Math.abs(this.flash))).fillRect(scrollX - 2, scrollY - 2, this.view.w + 4, this.view.h + 4);
@@ -257,7 +351,7 @@ export class Stage extends Phaser.Scene {
     const down = w.phase === 'down' || w.phase === 'over';
     this.lens.color += ((down ? 0.12 : 1) - this.lens.color) * Math.min(1, dt * (down ? 2.2 : 5));
     const tired = !focus && w.hero.hp > 0 && w.hero.hp < w.hero.maxHp * 0.3 ? 0.5 + 0.25 * Math.sin(t * 6) : 0;
-    this.lens.draw(dt, t, this.view, { x: scrollX, y: scrollY }, { ...this.mood.grade, edge: this.mood.grade.edge + tired }, this.calm);
+    this.lens.draw(dt, t, this.view, { x: scrollX, y: scrollY }, { ...this.weather.grade, edge: this.weather.grade.edge + tired }, this.calm);
   }
 
   /** Closes the eye on the cat, or opens it again. */
@@ -274,9 +368,10 @@ export class Stage extends Phaser.Scene {
     for (const foe of w.foes) {
       if (foe.hp <= 0 && foe.kind !== w.realm.boss.kind) continue;
       if (foe.hp <= 0 && w.phase === 'done') continue;
+      if (Math.abs(foe.at.x * PX - this.look.x) > NEARBY * PX || Math.abs(foe.at.y * PX - this.look.y) > NEARBY * PX) continue;
       here.add(foe.id);
       let view = this.foes.get(foe.id);
-      if (!view) this.foes.set(foe.id, (view = new FoeView(this, foe, w.time > 0.1, this.mood.sun)));
+      if (!view) this.foes.set(foe.id, (view = new FoeView(this, foe, w.time > 0.1 && foe.awake, this.sun)));
       view.draw(foe, alpha, dt);
     }
     for (const [id, view] of this.foes) {
@@ -290,7 +385,7 @@ export class Stage extends Phaser.Scene {
       let image = this.shots.get(s.id);
       if (!image) this.shots.set(s.id, (image = this.add.image(0, 0, ATLAS, 'dot').setDepth(DEPTH.effects - 1)));
       const beat = Math.floor(this.clock * 12) % 2;
-      image.setFrame(s.look === 'arrow' ? 'arrow' : s.look === 'yarn' ? 'w_yarn' : s.look === 'shard' ? 'shard' : `${s.look}_${beat}`).setPosition(lerp(s.prev.x, s.at.x, alpha) * PX, lerp(s.prev.y, s.at.y, alpha) * PX - 8);
+      image.setFrame(s.look === 'arrow' ? 'arrow' : s.look === 'yarn' ? 'w_yarn' : s.look === 'shard' ? 'shard' : s.look === 'letter' ? `letter_${beat}` : `${s.look}_${beat}`).setPosition(lerp(s.prev.x, s.at.x, alpha) * PX, lerp(s.prev.y, s.at.y, alpha) * PX - 8);
       image.setRotation(s.look === 'yarn' ? this.clock * 18 : s.look === 'soul' ? 0 : s.angle);
       if (Math.random() < dt * 40) this.fx.bit(['puff_2', 'puff_3'], image.x, image.y, { life: 0.32, tint: SHOT_GLOW[s.look], depth: DEPTH.effects - 2, add: true });
     }
@@ -309,31 +404,90 @@ export class Stage extends Phaser.Scene {
     this.portal.setVisible(w.sinceBoss > LAST_WORDS).setAlpha(0.6 + Math.sin(this.clock * 4) * 0.25).setScale(1 + Math.sin(this.clock * 3) * 0.05);
     this.flames.forEach((f, i) => f.setFrame(`fx_flame_${Math.floor(this.clock * 15 + i * 5) % 12}`));
     this.fountains.forEach((f) => f.setFrame(`fountain_${Math.floor(this.clock * 8) % 4}`));
-    w.realm.treats.forEach((t, i) => this.treats[i]!.setVisible(w.treats.includes(t)).setY(t.y * PX - 9 + Math.round(Math.sin(this.clock * 3 + i) * 2.4)));
+    w.realm.treats.forEach((t, i) => this.treats[i]!.setVisible(w.treats.includes(t)).setY(t.at.y * PX - 9 + Math.round(Math.sin(this.clock * 3 + i) * 2.4)));
+    for (const f of this.far) f.image.setY(Math.round(f.y + Math.sin(this.clock * 1.1 + f.y) * f.ride)).setAngle(f.ride ? Math.sin(this.clock * 0.8 + f.y) * 1.6 : 0);
+    w.cages.forEach((c, i) => {
+      const view = this.cages[i]!;
+      if (view.kitten) view.kitten.setFrame(`kit_${c.coat}_sit_${Math.floor(this.clock * 3 + i) % 2}`).setFlipX(w.hero.at.x < c.at.x);
+      if (c.solid.on || !view.kitten) return;
+      view.kitten.destroy();
+      view.kitten = null;
+      view.cage.setFrame('cage_open');
+    });
     while (this.pickups.length < w.pickups.length) this.pickups.push(this.add.image(0, 0, ATLAS, 'sardine'));
     this.pickups.forEach((image, i) => {
       const p = w.pickups[i];
       image.setVisible(p !== undefined);
       if (p) image.setPosition(p.at.x * PX, p.at.y * PX - 6 + Math.sin(this.clock * 4 + i) * 2).setDepth(DEPTH.standing(p.at.y * PX));
     });
-    const hiders = [this.hero.at, ...[...this.foes.values()].map((f) => f.at)];
+    const hiders = [this.hero.at, ...this.extras, ...[...this.foes.values()].map((f) => f.at)];
     for (const image of this.tall) {
+      if (!image.visible) continue;
       const hiding = hiders.some((f) => f.y < image.y - 3 && f.y > image.y - image.height && Math.abs(f.x - image.x) < image.width / 2 + 3);
       image.setAlpha(image.alpha + ((hiding ? 0.2 : 1) - image.alpha) * 0.16);
     }
   }
 
-  private drawLight(w: World): void {
+  /** Crumb goes where the rules say. The kittens are only for show, so they go where he's been. */
+  private drawFriends(w: World, alpha: number, dt: number): void {
+    const last = this.trail.at(-1);
+    if (!last || Math.hypot(last.x - this.hero.at.x, last.y - this.hero.at.y) > 3) this.trail.push({ ...this.hero.at });
+    if (this.trail.length > 90) this.trail.shift();
+    if (w.friend) {
+      const { prev, at, clash } = w.friend;
+      const to = { x: lerp(prev.x, at.x, alpha) * PX, y: lerp(prev.y, at.y, alpha) * PX };
+      this.crumb ??= new Follower(this, 'crumb', to, this.sun);
+      this.crumb.put(to, dt, clash > 0 ? 'clash' : 'free');
+    }
+    this.kittens.forEach((k, i) => k.chase(this.trail[Math.max(0, this.trail.length - 1 - (i + (w.friend ? 2 : 1)) * APART)]!, dt, 5));
+  }
+
+  /** The light, the weather, and what the weather does. */
+  private passTime(w: World, dt: number): void {
+    const there = this.guide.progress(w.hero.at);
+    this.hour += (there - this.hour) * Math.min(1, dt * 0.5);
+    this.weather = weatherAt(w.realm.id, this.hour);
+    if (this.sun) Object.assign(this.sun, this.weather.sun);
+    const { rain } = this.weather;
+    if (rain <= 0.05) return;
+    const { scrollX, scrollY } = this.cameras.main;
+    for (let i = 0; i < 3; i++) if (Math.random() < rain * dt * 40) {
+      const [x, y] = [scrollX + Math.random() * this.view.w, scrollY + Math.random() * this.view.h];
+      if (w.realm.cells[Math.floor(y / PX) * w.realm.width + Math.floor(x / PX)]) this.fx.bit(['puff_2', 'puff_3'], x, y, { life: 0.22, tint: 0xd8ecff, alpha: 0.7, depth: DEPTH.shadow });
+    }
+    this.untilThunder -= dt * rain;
+    if (this.untilThunder > 0) return;
+    this.untilThunder = 7 + Math.random() * 9;
+    this.flash = Math.max(this.flash, 0.3);
+    this.onNoise('thunder', w.hero.at);
+  }
+
+  /** Straight to the right time of day, for when he turns up somewhere new. */
+  settle(w: World): void {
+    this.hour = this.guide.progress(w.hero.at);
+  }
+
+  private drawLight(w: World, dt: number): void {
     const { scrollX, scrollY } = this.cameras.main;
     const { light, mood } = this;
     const t = this.clock;
-    light.begin(scrollX, scrollY, this.shade ?? (w.omens.includes('fog') ? mood.fog : mood.ambient));
+    light.begin(scrollX, scrollY, this.shade ?? (w.omens.includes('fog') ? this.weather.fog : this.weather.ambient));
     light.glow('glow_big', this.hero.at.x, this.hero.at.y - 8, mood.hero, 0.9, w.omens.includes('fog') ? 1.1 : 1.3);
     for (const lamp of this.lamps) {
       const l = LIT[lamp.kind]!;
       light.glow(l.size, lamp.x, lamp.y - l.lift * 0.4, l.tint, l.flicker ? 0.86 + Math.sin(t * 11 + lamp.x) * 0.08 + Math.sin(t * 23 + lamp.y) * 0.05 : 0.8 + Math.sin(t * 2 + lamp.x) * 0.1, l.scale);
     }
-    for (const at of w.treats) light.glow('glow_mid', at.x * PX, at.y * PX - 8, 0xffe07a, 0.85 + Math.sin(t * 5) * 0.15, 1.1);
+    this.critters.draw({ x: scrollX, y: scrollY, w: this.view.w, h: this.view.h }, t, dt, [this.hero.at, ...[...this.foes.values()].map((f) => f.at)], this.weather.night, this.fx, light);
+    for (const c of w.cages) if (c.solid.on) light.glow('glow_mid', c.at.x * PX, c.at.y * PX - 12, 0xfff0c0, 0.8 + Math.sin(t * 4) * 0.12, 1.2);
+    if (w.friend) light.glow('glow_mid', w.friend.at.x * PX, w.friend.at.y * PX - 6, 0xffe8c8, 0.6);
+    this.untilMew -= dt;
+    const lost = w.cages.find((c) => c.solid.on && dist(c.at, w.hero.at) < 13);
+    if (lost && this.untilMew < 0) {
+      this.untilMew = 2.6 + Math.random() * 2;
+      this.onNoise('mew', lost.at);
+      this.fx.bit('heart', lost.at.x * PX, lost.at.y * PX - 30, { vy: -14, life: 0.9 });
+    }
+    for (const { at } of w.treats) light.glow('glow_mid', at.x * PX, at.y * PX - 8, 0xffe07a, 0.85 + Math.sin(t * 5) * 0.15, 1.1);
     for (const c of w.realm.chests) light.glow('glow_mid', c.at.x * PX, c.at.y * PX - 6, 0xffe6a0, 0.7 + Math.sin(t * 3) * 0.15);
     for (const p of w.realm.posts) light.glow('glow_mid', p.x * PX, p.y * PX - 16, p === w.lastPost ? 0xffe6a0 : 0xd8c8ff, 0.8);
     if (w.sinceBoss > LAST_WORDS) light.glow('glow_big', w.realm.exit.x * PX, w.realm.exit.y * PX, 0xfff0b0, 1);
@@ -341,8 +495,9 @@ export class Stage extends Phaser.Scene {
     for (const z of w.zones) if (z.warn <= 0 || z.look === 'bolt') light.glow(z.r > 2 ? 'glow_big' : 'glow_mid', z.at.x * PX, z.at.y * PX, z.look === 'bolt' ? 0xfff6c0 : 0xffc89a, 0.9, 1.2);
     for (const f of w.foes) {
       if (f.kind === 'ember') light.glow('glow_mid', f.at.x * PX, f.at.y * PX - 12, 0xffb070, 0.95, 1.1);
-      if (f.kind === 'shade') light.glow('glow_mid', f.at.x * PX, f.at.y * PX - 14, 0xa0fff0, 0.7);
-      if (f.room === 99 && f.awake) light.glow('glow_big', f.at.x * PX, f.at.y * PX - 24, f.kind === 'bronton' ? 0xfff0c0 : 0xffd8b8, 0.85, 1.2);
+      if (f.champion) light.glow('glow_mid', f.at.x * PX, f.at.y * PX - 20, 0xffc070, 0.8, 1.6);
+      if (f.kind === 'shade' || f.kind === 'book') light.glow('glow_mid', f.at.x * PX, f.at.y * PX - 14, 0xa0fff0, 0.7);
+      if ((f.room === 99 || f.kind === 'duchess') && f.awake) light.glow('glow_big', f.at.x * PX, f.at.y * PX - 24, f.kind === 'bronton' ? 0xfff0c0 : 0xffd8b8, 0.85, 1.2);
     }
     light.end();
   }

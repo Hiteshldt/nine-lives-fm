@@ -48,7 +48,7 @@ export interface Zone {
 }
 
 export const isBoss = (foe: Foe): boolean => foe.kind in BOSSES;
-export const steady = (foe: Foe): boolean => isBoss(foe) || foe.elite || !!FOES[foe.kind as keyof typeof FOES].steady;
+export const steady = (foe: Foe): boolean => isBoss(foe) || foe.elite || foe.champion || !!FOES[foe.kind as keyof typeof FOES].steady;
 
 export function shoot(w: World, o: { look: ShotLook; at: Vec; angle: number; speed: number; damage: number; mine?: boolean; seconds?: number; r?: number; rage?: number; by: string }): Shot {
   const shot: Shot = { id: w.nextId++, look: o.look, at: { ...o.at }, prev: { ...o.at }, angle: o.angle, speed: o.speed, r: o.r ?? 0.24, damage: o.damage, mine: o.mine ?? false, left: o.seconds ?? 2.6, hit: new Set(), rage: o.rage ?? 0, by: o.by };
@@ -69,6 +69,15 @@ export function zone(w: World, o: { look: ZoneLook; shape?: Zone['shape']; at: V
 export function hurtFoe(w: World, foe: Foe, amount: number, angle: number, push: number, big: boolean, rage = 0): void {
   if (foe.hp <= 0) return;
   if (isBoss(foe) && !foe.awake) return;
+  // A crab only minds from behind, or while it's getting its breath back.
+  const shell = foe.kind === 'crab' && !foe.champion && foe.mode !== 'recover' && foe.mode !== 'stun' && Math.abs(angleDelta(foe.heading, angle + Math.PI)) < 1.1;
+  if (shell) {
+    foe.heading = angle + Math.PI;
+    w.events.push({ type: 'clash', at: { ...foe.at } });
+    foe.vel = { x: Math.cos(angle) * push, y: Math.sin(angle) * push };
+    if (big) { foe.mode = 'stun'; foe.t = 1.1; }
+    return;
+  }
   const { hero } = w;
   const crit = w.random() < (hero.relics.includes('comb') ? 0.24 : 0.08);
   // A stunned boss, or a statue catching its breath, takes more. That's when to hit them.
@@ -127,6 +136,15 @@ export function foesInArc(w: World, at: Vec, angle: number, reach: number, arc: 
 }
 
 export function breakVases(w: World, at: Vec, reach: number, angle: number | null, arc: number): void {
+  for (const cage of w.cages) {
+    if (!cage.solid.on || dist(at, cage.at) > reach + 0.8 || w.foes.some((f) => f.awake && f.hp > 0 && dist(f.at, cage.at) < 7)) continue;
+    if (angle !== null && Math.abs(angleDelta(angle, angleTo(at, cage.at))) > arc + 0.5) continue;
+    cage.solid.on = false;
+    w.hero.freed.push(cage.coat);
+    w.hero.hp = w.hero.maxHp;
+    w.events.push({ type: 'freed', at: { ...cage.at }, coat: cage.coat, count: w.cages.filter((c) => !c.solid.on).length, of: w.cages.length });
+    w.gainXp(25);
+  }
   for (const vase of w.vases) {
     if (!vase.solid.on || dist(at, vase.at) > reach + 0.4) continue;
     if (angle !== null && dist(at, vase.at) > 0.9 && Math.abs(angleDelta(angle, angleTo(at, vase.at))) > arc + 0.3) continue;

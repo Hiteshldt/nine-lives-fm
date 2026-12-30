@@ -1,4 +1,5 @@
 import { FOOT } from '../../src/shared/spriteSize.ts';
+import { bat, bee, book, crab } from './foesSmall.ts';
 import { colin, ember, golem, hedge, maureen, satyr, type Pose } from './foesNew.ts';
 import { Ink } from './ink.ts';
 
@@ -280,7 +281,7 @@ function bronton({ i, act }: Pose): Ink {
 
 export function foeFrames(): Record<string, Ink> {
   const out: Record<string, Ink> = {};
-  const all = { pot, snake, bones, shade, harpy, cherub, statue, satyr, hedge, ember, golem, terry, maureen, gravy, colin, bronton };
+  const all = { pot, snake, bones, shade, harpy, cherub, statue, satyr, hedge, ember, golem, crab, bee, bat, book, terry, maureen, gravy, colin, bronton };
   for (const [name, draw] of Object.entries(all)) {
     for (let i = 0; i < 4; i++) out[`${name}_move_${i}`] = draw({ i, act: 'move' });
     out[`${name}_windup_0`] = draw({ i: 0, act: 'windup' });

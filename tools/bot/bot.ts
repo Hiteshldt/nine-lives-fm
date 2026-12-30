@@ -27,18 +27,21 @@ export class Bot {
   }
 
   /** The next place worth walking to, in the order a tidy player would visit them. */
-  private errand(): { at: Vec; use: boolean } | null {
+  private errand(): { at: Vec; use: boolean; smash?: boolean } | null {
     const { w } = this;
     const { realm } = w;
     if (w.bossDown) return { at: realm.exit, use: true };
-    for (const room of [1, 2, 3, 4, 5, 6]) {
+    for (const { room, at: middle } of realm.stops) {
       const foe = w.foes.filter((f) => f.hp > 0 && f.room === room).sort((a, b) => dist(a.at, w.hero.at) - dist(b.at, w.hero.at))[0];
       if (foe) return { at: foe.at, use: false };
+      if (w.waiting.has(room)) return { at: middle, use: false };
       const chest = w.chests.find((c, i) => !c.open && realm.chests[i]!.room === room);
       if (chest) return { at: chest.at, use: true };
+      const cage = w.cages.find((c, i) => c.solid.on && realm.cages[i]!.room === room);
+      if (cage) return { at: cage.at, use: false, smash: true };
+      const treat = w.treats.find((t) => t.room === room);
+      if (treat) return { at: treat.at, use: false };
     }
-    const treat = w.treats[0];
-    if (treat) return { at: treat, use: false };
     const post = realm.posts.at(-1)!;
     if (w.lastPost !== post) return { at: post, use: true };
     return { at: realm.boss.at, use: false };
@@ -119,7 +122,8 @@ export class Bot {
     const errand = this.errand();
     if (!errand) return input;
     if (errand.use && dist(errand.at, hero.at) < 1.2) return { ...input, use: w.tick % 10 === 0 };
-    return { ...input, ...this.walkTo(errand.at, errand.use ? 1.05 : 0.7) };
+    if (errand.smash && dist(errand.at, hero.at) < 1.9) return { ...input, attack: w.tick % 10 === 0, aim: angleTo(hero.at, errand.at) };
+    return { ...input, ...this.walkTo(errand.at, errand.use ? 1.05 : errand.smash ? 1.6 : 0.7) };
   }
 }
 

@@ -62,11 +62,13 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
 .rage.ready .fill { background: linear-gradient(#fff2b0 30%, #ffa63c 30%); box-shadow: 0 0 18px #ffa63c; animation: pulse 0.5s steps(3) infinite alternate; }
 .badge .xp { position: absolute; inset: 0; height: auto; box-shadow: none; background: none; }
 .badge .xp .fill { inset: auto auto 0 0; height: 100%; background: linear-gradient(90deg, #1f6a68, #2f9a8c); }
-.pockets { display: flex; align-items: center; gap: 18px; margin-top: 15px; white-space: nowrap; }
+.pockets { display: flex; align-items: center; gap: 18px; width: max-content; margin-top: 15px; margin-left: -3px; padding: 5px 12px 5px 9px; white-space: nowrap; background: #140f28b0; }
 .tin, .treats { display: flex; align-items: center; gap: 4px; }
 .tin .pic { width: 33px; }
 .treats .pic { width: 33px; }
-.gone { filter: brightness(0.2); opacity: 0.55; }
+.kittens .pic { width: 39px; margin: -5px -2px; }
+.pockets + .pockets { margin-top: 0; padding-top: 6px; }
+.gone { filter: brightness(0) invert(1); opacity: 0.22; }
 .tin kbd, .weapon kbd { margin-left: 6px; }
 .lives { color: var(--gold); font-size: 20px; text-shadow: 0 2px var(--ink), 2px 0 var(--ink), -2px 0 var(--ink); }
 .lives .icon { width: 24px; height: 24px; vertical-align: -5px; margin-right: 6px; filter: drop-shadow(2px 0 var(--ink)) drop-shadow(-2px 0 var(--ink)) drop-shadow(0 2px var(--ink)); }
@@ -150,7 +152,20 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
 .pips .new { background: var(--glow); animation: pulse 0.4s steps(2) infinite alternate; }
 
 /* Between chapters */
-[data-screen='verse'] .layer, [data-screen='ending'] .layer { background: #140f28e0; }
+[data-screen='ending'] .layer { background: #140f28e0; }
+[data-screen='verse'] .layer { background: var(--ink); }
+.travel { position: relative; overflow: hidden; }
+.map { position: absolute; top: 50%; width: max(100vw, 177.78vh); aspect-ratio: 16 / 9; transform: translateY(-50%); background: url('/art/map.png') 0 0 / 100% 100%; image-rendering: pixelated; }
+.step { position: absolute; width: 0.85%; aspect-ratio: 1; margin: -0.42% 0 0 -0.42%; background: var(--gold); box-shadow: 0 0 0 3px var(--ink); animation: pop-in 0.2s backwards; }
+.walker { position: absolute; width: 72px; height: 64px; background: url('/art/tuna_walk.png') 0 0 / 576px 64px; transform: translate(-50%, -88%) scaleX(var(--way)); animation: walk 0.7s steps(8) infinite; filter: drop-shadow(0 0 14px #ffd76a); }
+.tale { position: absolute; left: 0; top: 0; width: min(620px, 52vw); padding: clamp(18px, 4.5vh, 52px) 24px 60px clamp(18px, 4vw, 64px); display: grid; gap: clamp(12px, 2.2vh, 22px); justify-items: start; text-shadow: 0 2px var(--ink), 2px 0 var(--ink), -2px 0 var(--ink), 0 -2px var(--ink); }
+.tale::before { content: ''; position: absolute; z-index: -1; inset: 0 -30% 0 0; background: radial-gradient(ellipse at 12% 30%, #140f28f0 30%, #140f2800 70%); }
+.tale h2 { font-size: 40px; line-height: 1.1; color: var(--gold); }
+.tale .facts, .tale .omens { justify-content: start; }
+.tale .big { text-shadow: none; }
+.litter { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 620px; }
+.litter .pic { height: 48px; animation: hop 0.6s steps(3) infinite alternate; }
+.litter .pic:nth-child(2n) { animation-delay: 0.3s; }
 [data-screen='over'] .layer { background: #140f28c8; }
 .verse { place-self: center; width: min(760px, calc(100vw - 34px)); max-height: calc(100dvh - 20px); overflow: auto; padding: 10px; display: grid; justify-items: center; gap: 24px; text-align: center; }
 .verse > .pic { height: 156px; }
@@ -202,6 +217,9 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
 .is-touch :is(.tin kbd, .weapon, .rage kbd, .hints) { display: none !important; }
 .is-touch .caption { bottom: auto; top: 98px; }
 
+@keyframes walk-small { to { background-position-x: -432px; } }
+@keyframes walk { to { background-position-x: -576px; } }
+@keyframes pop-in { from { transform: scale(0); } }
 @keyframes pulse { to { opacity: 0.55; } }
 @keyframes hop { to { transform: translateY(-6px); } }
 @keyframes shake { from { translate: -3px 0; } to { translate: 3px 1px; } }
@@ -222,6 +240,12 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
   .rage { height: 8px; }
   .pockets { margin-top: 12px; gap: 12px; }
   .tin .pic, .treats .pic { width: 22px; }
+  .kittens .pic { width: 24px; }
+  .pockets + .pockets { margin-top: 0; }
+  .tale { width: 62vw; padding: 12px 14px 20px 18px; gap: 9px; }
+  .tale h2 { font-size: 24px; }
+  .walker { width: 54px; height: 48px; background-size: 432px 48px; animation-name: walk-small; }
+  .litter .pic { height: 30px; }
   .lives { font-size: 16px; }
   .lives .icon { width: 16px; height: 16px; vertical-align: -3px; }
   .boss { width: 38vw; top: 12px; gap: 12px; }
@@ -262,6 +286,8 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
 
 /* Phones held upright */
 @media (max-aspect-ratio: 3/4) {
+  .tale { width: 100vw; }
+  .tale::before { inset: 0; background: linear-gradient(#140f28f0 55%, #140f2800); }
   .menu { left: 16px; right: 16px; width: auto; bottom: 26px; justify-items: center; }
   .boss { top: 118px; width: calc(100vw - 50px); }
   .gifts { flex-direction: column; gap: 14px; }
