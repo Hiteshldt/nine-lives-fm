@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <title>Nine Lives FM</title>
+    <meta name="description" content="You are a stray cat with a pirate radio station. The lampposts are listening." />
+    <meta name="theme-color" content="#0b0f26" />
+    <link rel="preload" as="image" href="/art/skyline.png" />
+    <link rel="preload" as="image" href="/art/logo.png" />
+    <link rel="icon" type="image/png" href="/icon.png" />
+    <style>
+      html { background: #0b0f26; }
+      #loading { position: fixed; inset: 0; display: grid; place-content: center; color: #ffd592; font: 16px ui-monospace, Menlo, Consolas, monospace; }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="ui" data-screen="loading"></div>
+    <div id="loading">Tuning in...</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
