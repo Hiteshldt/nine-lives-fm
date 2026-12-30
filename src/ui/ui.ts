@@ -82,6 +82,7 @@ export class Ui {
   private bannerTimer = 0;
   private live: { node: HTMLElement; at: () => Vec; until: number }[] = [];
   private advance: (() => void) | null = null;
+  private stripTimer = 0;
 
   constructor(root: HTMLElement, touchPad: HTMLElement) {
     this.root = root;
@@ -130,6 +131,7 @@ export class Ui {
   }
 
   private close(): void {
+    clearTimeout(this.stripTimer);
     this.advance = null;
     this.title.stop();
     this.layer.replaceChildren();
@@ -177,9 +179,8 @@ export class Ui {
     this.open('scene', null);
     this.layer.replaceChildren(el('div', 'tap'));
     let i = -1;
-    let timer = 0;
     const go = (): void => {
-      clearTimeout(timer);
+      clearTimeout(this.stripTimer);
       i += 1;
       const beat = beats[i];
       if (!beat) {
@@ -193,7 +194,7 @@ export class Ui {
       if (!who.startsWith('head')) { this.bubbles.replaceChildren(); this.live = []; }
       this.bubble(text, () => place(who), seconds + 0.6, loud === 'loud');
       this.onSpeak(who, loud === 'loud');
-      timer = window.setTimeout(go, seconds * 1000);
+      this.stripTimer = window.setTimeout(go, seconds * 1000);
     };
     this.advance = go;
     this.layer.firstElementChild!.addEventListener('pointerdown', () => this.next());

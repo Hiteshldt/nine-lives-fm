@@ -92,8 +92,8 @@ export async function POST(request: Request): Promise<Response> {
   if (ask.do === 'knocks') {
     const guests = [];
     for (const n of GUESTS) {
-      const [waiting, answered] = await Promise.all([read<KnockNote>(`knock:${ask.code}:${n}`), read(`answer:${ask.code}:${n}`)]);
-      if (waiting && !answered) guests.push({ slot: n, offer: waiting.offer });
+      const waiting = await read<KnockNote>(`knock:${ask.code}:${n}`);
+      if (waiting && !(await read(`answer:${ask.code}:${n}`))) guests.push({ slot: n, offer: waiting.offer });
     }
     return say(200, { guests });
   }

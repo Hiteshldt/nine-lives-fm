@@ -281,3 +281,22 @@ Claude Code with Claude Opus 5.6:
 | Pictures from Chrome | The mage's burst whited out the fight | A softer burst |
 
 Three separate browsers met through the room service and played together in Chrome. A guest in WebKit, the engine Safari uses, joined a host in Chrome. Choosing gifts, being helped up, a boss, moving to the next world, losing, leaving and the ending were each tried with two players. All of that was on one computer, so it hasn't been tried between two homes yet. 120 tests pass. No person has played this version yet.
+
+### Checked before shipping
+
+> okay that works too, that might be a better approach too right? analyse and check if it will have no issues on the thign and if all thign is well opmtise and ready to ship, pls ship it live
+
+Claude Code with Claude Opus 5.6 measured the game and read the new code through again, looking for trouble.
+
+| Found by | Problem | Fix |
+|---|---|---|
+| Reading the code | Continuing a game saved in the last version would crash | Old saves are left alone, and new ones kept apart |
+| Measuring memory | Level pictures piled up to 231 MB by the last world | Worlds already left are let go. About 50 MB now |
+| Measuring load time | Building a world took up to 285 ms | About 60 ms |
+| Reading the code | If the host left during a scene, leftover timers could start a ghost game on a friend's front page | Nothing left over from one game can touch the next |
+| Test in Chrome | If the host's browser vanished, friends stood still for up to half a minute | Leaving says goodbye, and seven seconds of silence counts as leaving |
+| Reading the code | A menu open when a scene began left that player unable to move | Fixed |
+| Reading the code | Room codes ran out after nine minutes without saying so | The room gets a fresh code, and closes after half an hour if nobody comes |
+| Test in Chrome | A friend on a slow connection started late | Everybody starts together |
+
+With two friends the host sends about 0.7 megabits a second, so an ordinary home connection is plenty.

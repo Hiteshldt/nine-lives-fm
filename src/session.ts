@@ -22,7 +22,9 @@ import { NO_INPUT, type BoonId, type BossKind, type Difficulty, type OmenKind, t
 import { bossOf, createWorld, LAST_WORDS, markOf, offerGifts, saveOf, step, takeGift, type Mark, type World } from './sim/world.ts';
 import type { Totals, Ui } from './ui/ui.ts';
 
-const SAVE_KEY = 'tuna-save-3';
+/** How long a guest waits for a word from the host, in milliseconds. */
+const SILENCE = 7000;
+const SAVE_KEY = 'tuna-save-4';
 /** The line of the last scene in which he goes to sleep. */
 const NAP_LINE = 1;
 
@@ -48,7 +50,7 @@ interface Parts {
 
 const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
 /** Why it didn't work, in as few words as will do. */
-const ROOM_TROUBLE = { full: 'That room is full.', gone: 'No room by that name.', busy: 'Full house. Try again soon.', offline: "Couldn't connect.", left: 'The host has left.' };
+const ROOM_TROUBLE = { full: 'That room is full.', gone: 'No room by that name.', busy: 'Full house. Try again soon.', offline: "Couldn't connect.", left: 'The host has left.', closed: 'Nobody came. Room closed.' };
 const freshTotals = (): Totals => ({ seconds: 0, felled: 0, deaths: 0, vases: 0, treats: 0, kittens: 0 });
 /** Who makes what noise when they open their mouths. */
 const VOICES: Record<BossKind, [string, number]> = { terry: ['grumble', 0.75], maureen: ['hiss', 0.9], gravy: ['bark', 0.9], colin: ['oaf', 0.95], bronton: ['grumble', 0.6], duchess: ['meow', 0.62] };
@@ -86,8 +88,18 @@ export class Session {
   private round: { lists: Map<number, BoonId[]>; timer: number } | null = null;
   private untilRest = 0;
   private presses = 0;
+  /** Called when the host says everybody's ready. */
+  private onBegin: () => void = () => {};
+  /** How the whole thing went, for the last page. */
+  private summary: { facts: Facts; verse: Verse } | null = null;
   private role: Role = 'sword';
   private alarm: Worker | null = null;
+  /** Goes up each time he's back at the title, so nothing left over from the last game can touch the next one. */
+  private life = 0;
+  /** The story's over. Friends may leave now without taking the ending with them. */
+  private finished = false;
+  /** Cuts the opening short, while it's on. */
+  private skipOpening: (() => void) | null = null;
 
   constructor(parts: Parts) {
     this.p = parts;
@@ -117,6 +129,9 @@ export class Session {
       if (document.hidden && this.mode === 'play' && !this.host && !this.guest) this.pause();
       this.keepTime(document.hidden && this.host !== null);
     });
+    // Closing the tab says goodbye, so nobody's left waiting for him.
+    addEventListener('pagehide', () => { this.host?.close(); this.guest?.close(); });
+    addEventListener('pageshow', (e) => { if (e.persisted && (this.host || this.guest)) this.title(); });
     this.title();
   }
 
@@ -135,8 +150,15 @@ export class Session {
     this.alarm.onmessage = () => this.frame(0.05);
   }
 
+  /** Something to do later, if this is still the same game by then. */
+  private still<T extends unknown[]>(act: (...given: T) => void): (...given: T) => void {
+    const { life } = this;
+    return (...given) => { if (life === this.life) act(...given); };
+  }
+
   private setMode(mode: Session['mode']): void {
     this.mode = mode;
+    this.overlay = false;
     this.p.controls.driving = mode === 'play';
     this.p.controls.release();
   }
@@ -144,6 +166,14 @@ export class Session {
   // ---- the shape of the story
 
   private title(): void {
+    this.life += 1;
+    this.finished = false;
+    this.summary = null;
+    this.skipOpening?.();
+    this.skipOpening = null;
+    this.director?.close();
+    this.director = null;
+    this.busy = false;
     this.setMode('title');
     this.p.sound.setRain(0);
     this.p.sound.setHeat(0);
@@ -209,11 +239,13 @@ export class Session {
         this.journey = { difficulty, realm: 'ruins', hero: newSave(this.role), omens: [], totals: freshTotals(), mark: null, party: roles.length > 1 ? roles.map((r) => newSave(r)) : null };
         this.said.clear();
         host.onSeats = () => {};
+        ui.wait();
         void this.enter(true);
       },
       onLeave: () => this.title(),
     });
     host.onSeats = show;
+    host.onExpired = () => { this.title(); ui.notice(ROOM_TROUBLE.closed); };
     host.onPick = (hero, boon) => this.chosen(hero, boon);
     host.onLeft = (hero) => {
       const him = this.world.heroes[hero];
@@ -235,7 +267,11 @@ export class Session {
       this.resting = false;
       this.echo.accept(snap);
     };
-    guest.onLost = () => { this.title(); ui.notice(ROOM_TROUBLE.left); };
+    guest.onLost = () => {
+      if (this.finished) return;
+      this.title();
+      ui.notice(ROOM_TROUBLE.left);
+    };
     try {
       await guest.join(code, this.role);
     } catch (e) {
@@ -255,6 +291,8 @@ export class Session {
         if (word.setup.opening) this.said.clear();
         void this.enter(word.setup.opening, word.setup);
         break;
+      case 'begin': this.onBegin(); break;
+      case 'end': this.summary = { facts: word.facts, verse: word.verse }; break;
       case 'news':
         if (this.echo && this.mode !== 'title') for (const e of word.e) if (isNews(e, this.world.me)) this.tell(e);
         break;
@@ -275,11 +313,13 @@ export class Session {
         this.addUp(word.facts);
         this.setMode('scene');
         sound.hush(true);
-        void stage.eye(false, 0.6).then(() => {
+        void stage.eye(false, 0.6).then(this.still(() => {
+          // The host was quicker, and we're already on our way.
+          if (this.mode !== 'scene') return;
           this.setMode('menu');
           sound.win();
           ui.showVerse(word.verse, word.facts, word.from, null);
-        });
+        }));
         break;
       case 'over':
         this.catchUp();
@@ -319,10 +359,18 @@ export class Session {
       setup = { ...shared, me: 0 };
       for (const id of this.host.present) if (id > 0) this.host.tellOne(id, { k: 'go', setup: { ...shared, me: id } });
     }
+    const { life } = this;
+    const begun = new Promise<void>((go) => { this.onBegin = go; });
     await stage.fetch(realm);
-    this.busy = false;
+    if (setup && this.guest) this.guest.say({ k: 'ready' });
+    // Nobody starts until everybody can see it, unless somebody's very slow.
+    if (setup && this.host) {
+      await this.host.everyoneReady(9000);
+      this.host.tell({ k: 'begin' });
+    } else if (setup) await Promise.race([begun, new Promise((go) => setTimeout(go, 12_000))]);
     // Changed his mind while it was loading.
-    if (setup && !this.host && !this.guest) return;
+    if (life !== this.life) return;
+    this.busy = false;
     this.world = this.newWorld(setup);
     this.echo = this.guest ? new Echo(this.world) : null;
     this.resting = this.guest !== null;
@@ -333,21 +381,24 @@ export class Session {
     this.spare = 0;
     this.pace = 1;
     stage.build(this.world);
+    // The way back is closed, so its picture can go.
+    stage.forget([realm, ...ORDER.slice(ORDER.indexOf(realm) + 1, ORDER.indexOf(realm) + 2)]);
     sound.setRain(0);
     sound.setHeat(0);
     sound.enter(realm);
     const { start } = this.world.realm;
-    const begin = (): void => {
+    const begin = this.still((): void => {
+      this.skipOpening = null;
       if (opening) Object.assign(this.world.heroes[0]!, { at: { ...start }, prev: { ...start } });
       this.focus = null;
       this.resume();
       ui.arrive(realm);
       ui.hint(false);
-      if (realm === 'ruins') setTimeout(() => { if (this.journey.realm === 'ruins') ui.hint(true); }, 1200);
+      if (realm === 'ruins') setTimeout(this.still(() => { if (this.journey.realm === 'ruins') ui.hint(true); }), 1200);
       // Fetch the next chapter's picture while there's nothing else to do.
       const after = ORDER[ORDER.indexOf(realm) + 1];
-      if (after) setTimeout(() => void stage.fetch(after), 5000);
-    };
+      if (after) setTimeout(this.still(() => { if (this.journey.realm === realm) void stage.fetch(after); }), 5000);
+    });
     if (opening) {
       this.setMode('scene');
       this.focus = { x: start.x, y: start.y - 0.4 };
@@ -356,6 +407,7 @@ export class Session {
         sound: (name, gain, rate) => sound.play(name, { ...(gain ? { gain } : {}), ...(rate ? { rate } : {}) }),
         done: begin,
       });
+      this.skipOpening = skip;
       ui.watch(skip);
       void stage.eye(true, 1.1);
       return;
@@ -490,14 +542,17 @@ export class Session {
   /** He gets it back. */
   private finale(at: Vec): void {
     const { stage, ui, sound } = this.p;
-    this.addUp(this.facts);
+    this.finished = true;
+    // Guests take the host's word for how it went.
+    if (!this.guest) this.summary = { facts: this.facts, verse: this.verse() };
+    if (this.host && this.journey.party) this.host.tell({ k: 'end', ...this.summary! });
     if (!this.journey.party) localStorage.removeItem(SAVE_KEY);
     const beam = new Sunbeam(stage, { x: at.x, y: at.y + 0.5 }, 1.6, 0.7);
     const leave = pile(stage, { x: at.x, y: at.y + 0.3 }, this.world.hero.freed, (name, gain = 0.5, rate = 1) => sound.play(name, { gain, rate }));
     stage.shade = 0xa898c8;
     sound.play('level', { gain: 0.8, rate: 0.8 });
     sound.setPurr(true);
-    const end = (): void => {
+    const end = this.still((): void => {
       clearTimeout(timer);
       beam.destroy();
       leave();
@@ -505,8 +560,10 @@ export class Session {
       sound.setPurr(false);
       this.setMode('menu');
       sound.win();
-      ui.showEnding(this.verse(), this.journey.totals, this.world.hero.freed, () => this.title());
-    };
+      const { facts, verse } = this.summary ?? { facts: this.facts, verse: this.verse() };
+      this.addUp(facts);
+      ui.showEnding(verse, this.journey.totals, this.world.hero.freed, () => this.title());
+    });
     const timer = window.setTimeout(end, 9500);
     ui.watch(end);
   }
@@ -536,6 +593,11 @@ export class Session {
     const { world } = this;
     ui.frame();
     sound.setPurr(this.mode === 'play' && world.hero.napping);
+    // The host speaks five times a second even when nothing's happening. This long without a word means he's gone.
+    if (this.guest && this.echo && !this.finished && Date.now() - this.guest.heard > SILENCE) {
+      this.guest.onLost();
+      return;
+    }
     if (this.mode !== 'play') {
       if (this.mode === 'scene') this.director?.tick(dt);
       if (this.mode !== 'title') stage.draw(world, 1, this.mode === 'scene' ? dt : 0, this.focus);
@@ -601,6 +663,8 @@ export class Session {
     this.director = d;
     ui.watch(() => d.skip());
     await play(d, at);
+    // He went home in the middle of it.
+    if (this.director !== d) return;
     d.close();
     this.director = null;
     this.focus = null;
@@ -615,18 +679,18 @@ export class Session {
     const { after } = BOSSES_SAY[kind];
     const place = (who: Speaker): Vec => this.over(who);
     if (kind === 'bronton') {
-      ui.strip(after.slice(0, NAP_LINE), place, () => {
+      ui.strip(after.slice(0, NAP_LINE), place, this.still(() => {
         this.napOn(at);
         sound.meow();
-        ui.strip(after.slice(NAP_LINE), place, () => this.finale(at));
-      });
+        ui.strip(after.slice(NAP_LINE), place, this.still(() => this.finale(at)));
+      }));
       return;
     }
-    ui.strip(after, place, () => {
+    ui.strip(after, place, this.still(() => {
       this.focus = null;
       this.resume();
       sound.enter(this.world.realm.id);
-    });
+    }));
   }
 
   /** The most terrible thing a cat can do to a god. */
@@ -706,14 +770,14 @@ export class Session {
         this.said.add(met);
         this.focus = { ...boss.at };
         this.setMode('scene');
-        ui.strip(e.kind === 'duchess' && world.realm.id === 'forge' ? REMATCH : before, (who) => this.over(who), () => {
+        ui.strip(e.kind === 'duchess' && world.realm.id === 'forge' ? REMATCH : before, (who) => this.over(who), this.still(() => {
           this.focus = null;
           this.resume();
           ui.bossCard(name);
           sound.shout(e.kind);
           stage.jolt(9);
           stage.lens.kick(0.08, 1.2);
-        });
+        }));
         break;
       }
       case 'scene': this.due = { id: e.id, at: this.world.realm.scenes.find((s) => s.id === e.id)!.at, wait: 0 }; break;

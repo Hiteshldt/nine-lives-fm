@@ -174,13 +174,14 @@ function shoreMap(scene: Phaser.Scene, realm: RealmDef): string {
   const [w, h] = [realm.width * FINE, realm.height * FINE];
   const drop = Math.round((CLIFF / PX) * FINE);
   const far = new Float32Array(w * h).fill(1e6);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const from = Math.floor((y - drop) / FINE);
-      if (from < 0) continue;
+  for (let y = drop; y < h; y++) {
+    const from = Math.floor((y - drop) / FINE), to = Math.floor(y / FINE);
+    for (let tx = 0; tx < realm.width; tx++) {
+      if (realm.cells[from * realm.width + tx] === Ground.none) continue;
       // Rock all the way down from here, unless there's a bridge in the way: water runs under those.
-      const column = Array.from({ length: Math.floor(y / FINE) - from + 1 }, (_, i) => realm.cells[(from + i) * realm.width + Math.floor(x / FINE)]!);
-      if (column[0] !== Ground.none && !column.includes(Ground.bridge)) far[y * w + x] = 0;
+      let bridge = false;
+      for (let ty = from; ty <= to; ty++) if (realm.cells[ty * realm.width + tx] === Ground.bridge) bridge = true;
+      if (!bridge) far.fill(0, y * w + tx * FINE, y * w + (tx + 1) * FINE);
     }
   }
   // How far straight down it is from the land to each spot, for reflections.

@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { ORDER } from '../content/realms.ts';
 import { clamp, dist, lerp } from '../sim/geometry.ts';
 import { PROP_R } from '../sim/tuning.ts';
 import type { PropKind, RealmDef, RealmId, SimEvent, Vec } from '../sim/types.ts';
@@ -188,6 +189,11 @@ export class Stage extends Phaser.Scene {
     });
   }
 
+  /** Lets go of the pictures of everywhere but these. They're most of the memory the game uses. */
+  forget(but: RealmId[]): void {
+    for (const id of ORDER) if (!but.includes(id)) for (const key of [id, `${id}-mirror`, `${id}-shore`]) if (this.textures.exists(key)) this.textures.remove(key);
+  }
+
   /** Puts up a whole realm. */
   build(w: World): void {
     const { realm } = w;
@@ -254,7 +260,12 @@ export class Stage extends Phaser.Scene {
     this.posts = realm.posts.map((at) => this.stand('post', at, 6));
     this.people = realm.people.map((q) => this.stand(`${q.id}_0`, q.at, 3));
     this.portal = this.add.image(realm.exit.x * PX, realm.exit.y * PX, ATLAS, 'portal').setDepth(DEPTH.floor).setVisible(false);
-    this.grass = new Grass(this, realm, (x, y) => realm.props.some((p) => Math.abs(p.at.x - x) < Math.max(0.5, PROP_R[p.kind]) && Math.abs(p.at.y - y) < Math.max(0.35, PROP_R[p.kind] * 0.7)) || realm.traps.some((t) => dist(t.at, { x, y }) < 1.1));
+    // Which tiles have something standing on them, so each tuft only has to ask about its own.
+    const taken = new Map<number, { at: Vec; rx: number; ry: number }[]>();
+    for (const t of [...realm.props.map((p) => ({ at: p.at, rx: Math.max(0.5, PROP_R[p.kind]), ry: Math.max(0.35, PROP_R[p.kind] * 0.7) })), ...realm.traps.map((q) => ({ at: q.at, rx: 1, ry: 0.9 }))]) {
+      for (let y = Math.floor(t.at.y - t.ry); y <= t.at.y + t.ry; y++) for (let x = Math.floor(t.at.x - t.rx); x <= t.at.x + t.rx; x++) { const key = y * realm.width + x; taken.set(key, [...(taken.get(key) ?? []), t]); }
+    }
+    this.grass = new Grass(this, realm, (x, y) => taken.get(Math.floor(y) * realm.width + Math.floor(x))?.some((t) => Math.abs(t.at.x - x) < t.rx && Math.abs(t.at.y - y) < t.ry) ?? false);
     if (this.lens.quality < 2) this.grass.limit = 240;
     this.cats = w.heroes.map((h) => new HeroView(this, this.sun, h.role));
     this.hero = this.cats[w.me]!;
