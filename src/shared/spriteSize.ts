@@ -14,6 +14,12 @@ export const FOOT: Record<string, Footing> = {
   harpy: { w: 54, h: 48, cx: 27, ground: 44 },
   cherub: { w: 46, h: 44, cx: 23, ground: 41 },
   statue: { w: 64, h: 72, cx: 27, ground: 65 },
+  satyr: { w: 50, h: 66, cx: 21, ground: 62 },
+  hedge: { w: 60, h: 68, cx: 30, ground: 64 },
+  ember: { w: 36, h: 42, cx: 18, ground: 38 },
+  golem: { w: 84, h: 72, cx: 42, ground: 67 },
+  maureen: { w: 116, h: 124, cx: 54, ground: 116 },
+  colin: { w: 150, h: 142, cx: 62, ground: 134 },
   terry: { w: 112, h: 100, cx: 47, ground: 93 },
   gravy: { w: 126, h: 92, cx: 52, ground: 85 },
   bronton: { w: 128, h: 142, cx: 60, ground: 134 },
@@ -21,3 +27,6 @@ export const FOOT: Record<string, Footing> = {
   sharon: { w: 48, h: 60, cx: 20, ground: 56 },
   doorman: { w: 56, h: 56, cx: 28, ground: 52 },
 };
+
+/** How far it is from the ground down to the water, in pixels. The art and the water shader both use it. */
+export const CLIFF = 40;

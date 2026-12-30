@@ -40,16 +40,16 @@ describe('parseVerse refuses', () => {
 
 describe('the written verse', () => {
   it('passes the same checks as an AI one, whatever happened', () => {
-    for (const realm of ['ruins', 'below', 'above'] as const) for (const deaths of [0, 1, 2, 7]) for (const vases of [0, 1, 40]) for (const napSeconds of [0, 30]) for (const hitsTaken of [0, 20]) {
+    for (const realm of ['ruins', 'garden', 'below', 'forge', 'above'] as const) for (const deaths of [0, 1, 2, 7]) for (const vases of [0, 1, 40]) for (const napSeconds of [0, 30]) for (const hitsTaken of [0, 20]) {
       const d: Deeds = { ...newDeeds(realm), deaths, vases, napSeconds, hitsTaken, lastKiller: deaths ? 'a hairdo' : null, felled: { pot: 3 }, sardines: 4 };
       expect(problems(writtenVerse(d))).toBe('');
     }
   });
   it('is about what really happened', () => {
-    const v = writtenVerse({ ...newDeeds('below'), felled: { bones: 4, gravy: 1 }, deaths: 2, lastKiller: 'a ghost', vases: 1, swings: { opener: 3, herring: 40, yarn: 0, fork: 0 } });
-    expect(v.verse).toContain('He felled 5 enemies, mostly with the Herring of Truth.');
-    expect(v.verse).toContain('He died twice, most recently to a ghost.');
-    expect(v.verse).toContain('one vase');
+    const v = writtenVerse({ ...newDeeds('below'), felled: { bones: 4, gravy: 1 }, deaths: 2, lastKiller: 'a ghost', vases: 1, swings: { opener: 3, herring: 40, yarn: 0, pan: 0, fork: 0 } });
+    expect(v.verse).toContain('He felled 5 enemies, mostly with a fish.');
+    expect(v.verse).toContain('He died twice.');
+    expect(writtenVerse({ ...newDeeds('garden'), vases: 9 }).verse).toContain('9 vases');
   });
   it('is kind to people having a hard time', () => {
     expect(writtenVerse({ ...newDeeds('ruins'), deaths: 5 }).omens.map((o) => o.kind)).toEqual(['feast', 'sunny']);

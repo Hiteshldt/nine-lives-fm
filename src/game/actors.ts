@@ -5,17 +5,39 @@ import { BOSSES, WEAPONS } from '../sim/tuning.ts';
 import type { Vec, WeaponId } from '../sim/types.ts';
 import type { Foe } from '../sim/world.ts';
 import { CAT_SIZE, FOOT } from '../shared/spriteSize.ts';
-import { ATLAS, DEPTH, PX } from './art.ts';
+import { ATLAS, DEPTH, PX, type Mood } from './art.ts';
 
 type Facing = 'side' | 'down' | 'up';
 
 const between = (a: Vec, b: Vec, t: number): Vec => ({ x: lerp(a.x, b.x, t) * PX, y: lerp(a.y, b.y, t) * PX });
 
+type Sun = Mood['sun'];
+
+/** A long shadow in the shape of whoever's throwing it. */
+class Cast {
+  private readonly image: Phaser.GameObjects.Image;
+  private readonly length: number;
+
+  constructor(scene: Phaser.Scene, sun: NonNullable<Sun>) {
+    this.length = sun.length;
+    this.image = scene.add.image(0, 0, ATLAS, 'dot').setRotation(sun.angle).setTint(0x140f28).setTintMode(1).setAlpha(sun.alpha).setDepth(DEPTH.shadow);
+  }
+
+  follow(of: Phaser.GameObjects.Image, feet: Vec, lift: number): void {
+    this.image.setFrame(of.frame.name).setOrigin(of.originX, of.originY).setFlipX(of.flipX).setScale(of.scaleX, of.scaleY * this.length).setPosition(feet.x + lift * 0.7, feet.y + lift * 0.4).setVisible(of.visible);
+  }
+
+  destroy(): void {
+    this.image.destroy();
+  }
+}
+
 export class HeroView {
   /** Feet, in world pixels. */
   readonly at: Vec = { x: 0, y: 0 };
-  private readonly sprite: Phaser.GameObjects.Image;
+  readonly sprite: Phaser.GameObjects.Image;
   private readonly shadow: Phaser.GameObjects.Image;
+  private readonly cast: Cast | null;
   private readonly weapon: Phaser.GameObjects.Image;
   private facing: Facing = 'side';
   private flip = false;
@@ -23,7 +45,8 @@ export class HeroView {
   private clock = 0;
   private spin = 0;
 
-  constructor(scene: Phaser.Scene) {
+  constructor(scene: Phaser.Scene, sun: Sun) {
+    this.cast = sun && new Cast(scene, sun);
     this.shadow = scene.add.image(0, 0, ATLAS, 'shadow').setDepth(DEPTH.shadow);
     this.sprite = scene.add.image(0, 0, ATLAS, 'cat_idle_side_0').setOrigin(0.5, CAT_SIZE.ground / CAT_SIZE.h);
     this.weapon = scene.add.image(0, 0, ATLAS, 'w_opener').setOrigin(0.12, 0.5);
@@ -61,6 +84,7 @@ export class HeroView {
     if (hero.hurt > 0.2) this.sprite.setTint(0xff7a6a);
     else this.sprite.clearTint();
     this.shadow.setPosition(this.at.x, this.at.y);
+    this.cast?.follow(this.sprite, this.at, 0);
     this.drawWeapon(hero, depth, down || hero.napping);
   }
 
@@ -87,9 +111,12 @@ export class HeroView {
 export const SLASH: Record<WeaponId, [number, number, number]> = {
   opener: [0xffffff, 0xffe9a8, 0xff9a4a],
   herring: [0xffffff, 0xa8e4f4, 0x4f8fc4],
+  pan: [0xffffff, 0xd8dcf0, 0xff8a4a],
   yarn: [0xffffff, 0xff9a8a, 0xe8483f],
   fork: [0xffffff, 0xfff0a0, 0x7fa8ff],
 };
+
+const HOVERS = ['shade', 'harpy', 'cherub'];
 
 export class FoeView {
   readonly at: Vec = { x: 0, y: 0 };
@@ -100,8 +127,13 @@ export class FoeView {
   private clock = Math.random() * 3;
   private flip = false;
   private rise = 0;
+  private readonly cast: Cast | null;
+  /** False for things in the air, which don't tread on the grass. */
+  readonly solid: boolean;
 
-  constructor(scene: Phaser.Scene, foe: Foe, late: boolean) {
+  constructor(scene: Phaser.Scene, foe: Foe, late: boolean, sun: Sun) {
+    this.cast = sun && new Cast(scene, sun);
+    this.solid = !HOVERS.includes(foe.kind);
     this.name = foe.kind;
     this.rise = late ? 1 : 0;
     const boss = foe.kind in BOSSES;
@@ -120,11 +152,13 @@ export class FoeView {
     const hx = Math.cos(foe.heading);
     if (Math.abs(hx) > 0.15) this.flip = hx < 0;
     const boss = foe.kind in BOSSES;
-    const hovers = ['shade', 'harpy', 'cherub'].includes(foe.kind);
+    const hovers = !this.solid;
     let frame = `${this.name}_move_${hovers ? Math.floor(this.clock * (foe.kind === 'harpy' ? 11 : 6)) % 4 : Math.floor(this.walked / (boss ? 9 : 4.5) + (boss ? this.clock * 1.4 : 0)) % 4}`;
     if (foe.mode === 'windup' && foe.plan !== 'argue') frame = `${this.name}_windup_0`;
     else if (foe.mode === 'strike' || (foe.mode === 'recover' && foe.kind === 'statue' && foe.t > 0.7)) frame = `${this.name}_strike_${Math.floor(this.clock * 12) % 2}`;
     else if (foe.mode === 'stun' && boss) frame = `${this.name}_stun_${Math.floor(this.clock * 7) % 2}`;
+
+    if (foe.kind === 'hedge' && !foe.awake) frame = 'hedge_sleep_0';
 
     // Beaten bosses stay to talk.
     const beaten = foe.hp <= 0;
@@ -142,16 +176,19 @@ export class FoeView {
       .setPosition(this.at.x + shake, this.at.y - lift + this.rise * 22)
       .setScale(squash * grow, (2 - squash) * grow * (1 - this.rise * 0.6))
       .setDepth(DEPTH.standing(this.at.y));
-    // Bosses get hit constantly, so theirs is a blink rather than a white-out.
-    if (!beaten && foe.hurt > (boss ? 0.125 : 0.07)) this.sprite.setTint(0xffffff).setTintMode(1);
+    // Bosses get hit constantly, so theirs is a blush rather than a white-out.
+    if (boss && !beaten && foe.hurt > 0.1) this.sprite.setTint(0xffa890).setTintMode(0);
+    else if (!boss && foe.hurt > 0.07) this.sprite.setTint(0xffffff).setTintMode(1);
     else if (!beaten && foe.mode === 'windup' && Math.floor(this.clock * 12) % 2 === 0) this.sprite.setTint(0xffb0a0).setTintMode(0);
     else if (foe.elite) this.sprite.setTint(0xffd890).setTintMode(0);
     else this.sprite.clearTint().setTintMode(0);
+    this.cast?.follow(this.sprite, this.at, lift);
     this.shadow.setPosition(this.at.x, this.at.y).setAlpha(1 - Math.min(0.6, foe.z * 0.25));
   }
 
   destroy(): void {
     this.sprite.destroy();
     this.shadow.destroy();
+    this.cast?.destroy();
   }
 }

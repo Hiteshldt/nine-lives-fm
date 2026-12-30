@@ -1,5 +1,6 @@
 import { Ink, mix } from './ink.ts';
 import { dice, Pixels } from './pixels.ts';
+import { newScenery } from './sceneryNew.ts';
 
 const K = '#1a1230';
 
@@ -258,6 +259,6 @@ export function scenerySprites(): Record<string, Pixels> {
   return {
     column: column(false, false), stump: column(false, true), goldcolumn: column(true, false), olive: tree('olive', 3), olive_1: tree('olive', 9), cypress: tree('cypress', 1), deadtree: tree('dead', 1), cloudbush: tree('cloud', 5),
     rock: rock(), brazier: brazier(), bust: bust(), altar: altar(), temple: temple(), vase_0: vase(0), vase_1: vase(1), vase_2: vase(2), chest: chest(false), chest_open: chest(true), post: post(false), post_lit: post(true),
-    ...Object.fromEntries(Object.entries(small).map(([name, draw]) => [name, draw()])), ...weapons(), ...relics(), ...effects(),
+    ...Object.fromEntries(Object.entries(small).map(([name, draw]) => [name, draw()])), ...newScenery(), ...weapons(), ...relics(), ...effects(),
   };
 }

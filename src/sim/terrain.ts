@@ -63,6 +63,13 @@ export const hitsSolid = (t: Terrain, at: Vec, r: number): boolean => {
   return false;
 };
 
+/** True if something solid stands between two points. */
+export function solidBetween(t: Terrain, from: Vec, to: Vec): boolean {
+  const n = Math.ceil(dist(from, to) / 0.3);
+  for (let i = 3; i < n; i++) if (hitsSolid(t, { x: from.x + ((to.x - from.x) * i) / n, y: from.y + ((to.y - from.y) * i) / n }, 0.02)) return true;
+  return false;
+}
+
 /**
  * Moves a circle, sliding it along edges and round solid things. Flying things pass over scenery but stay above solid
  * ground, because one that drifts out over the drop can never be hit.

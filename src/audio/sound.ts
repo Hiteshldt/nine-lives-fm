@@ -1,61 +1,136 @@
-import type { RealmId, WeaponId } from '../sim/types.ts';
+import { clamp, dist } from '../sim/geometry.ts';
+import type { BossKind, FoeKind, RealmId, SimEvent, Vec, ZoneLook } from '../sim/types.ts';
+import type { World } from '../sim/world.ts';
 
-const VOLUME = 0.95;
-/** Below this there is nothing to hear, and the browser refuses to fade a sound to zero. */
-const SILENT = 0.0005;
-
-/** A lyre, a drum and a drone. Notes are steps of the realm's scale, and dots are rests. */
-interface Tune {
-  root: number;
-  scale: number[];
-  beat: number;
-  lyre: string[];
-  low: string;
+/** How each place sounds: what plays, what's in the air, and how much it echoes. */
+interface Place {
+  tracks: string[];
+  air: string | null;
+  echo: { seconds: number; wet: number };
 }
 
-const TUNES: Record<RealmId, Tune> = {
-  ruins: { root: 146.8, scale: [0, 2, 3, 5, 7, 9, 10], beat: 0.29, lyre: ['0.4.7.4.5.4.2...', '0.4.7.8.9.7.4...', '3.5.7.5.4.2.0...', '7.6.4.2.3.4.0...'], low: '0...0...3...4...' },
-  below: { root: 110, scale: [0, 1, 4, 5, 7, 8, 10], beat: 0.34, lyre: ['0..1..0.4..1....', '7..5..4..1..0...', '0.1.4...5.4.1...', '8...7...4.1.0...'], low: '0.......1.......' },
-  above: { root: 164.8, scale: [0, 2, 4, 6, 7, 9, 11], beat: 0.27, lyre: ['0.2.4.7.9.7.4.2.', '4.6.8.b.9.8.6...', '7.4.2.4.7.9.7...', '9.8.7.4.2.4.0...'], low: '0.....4...3.....' },
+const PLACES: Record<RealmId, Place> = {
+  ruins: { tracks: ['ruins_1', 'ruins_2'], air: 'air_birds', echo: { seconds: 0.5, wet: 0.06 } },
+  garden: { tracks: ['garden_1', 'garden_2'], air: 'air_birds', echo: { seconds: 0.7, wet: 0.09 } },
+  below: { tracks: ['below_1', 'below_2'], air: 'air_cave', echo: { seconds: 2.2, wet: 0.3 } },
+  forge: { tracks: ['forge_1'], air: 'air_fire', echo: { seconds: 1.5, wet: 0.2 } },
+  above: { tracks: ['above_1', 'above_2'], air: 'air_wind', echo: { seconds: 1.3, wet: 0.16 } },
 };
 
-/**
- * Placeholder sound and music, made in the browser from noise and simple waves. Nothing is downloaded.
- * Recorded files can replace the insides later. The names other code calls would stay the same.
- */
+type Shout = [name: string, rate: number, gain: number];
+/** What each creature says when it's about to do something, and when it's finished. */
+const VOICES: Record<FoeKind, { warn: Shout; down: Shout; hit: string }> = {
+  pot: { warn: ['grumble', 1.7, 0.25], down: ['smash', 0.9, 0.9], hit: 'smash' },
+  snake: { warn: ['hiss', 1.2, 0.5], down: ['hiss', 0.8, 0.6], hit: 'hit' },
+  bones: { warn: ['clank', 0.8, 0.2], down: ['rubble', 1.4, 0.8], hit: 'clank' },
+  shade: { warn: ['ghost', 1, 0.8], down: ['ghost', 1.6, 1], hit: 'soul' },
+  harpy: { warn: ['squawk', 1, 0.3], down: ['squawk', 0.8, 0.35], hit: 'hit' },
+  cherub: { warn: ['giggle', 1, 0.5], down: ['giggle', 0.7, 0.6], hit: 'hit' },
+  statue: { warn: ['stone', 0.7, 0.6], down: ['rubble', 0.8, 1], hit: 'stone' },
+  satyr: { warn: ['grumble', 1.15, 0.6], down: ['grumble', 0.8, 0.7], hit: 'hit' },
+  hedge: { warn: ['leaves', 0.8, 0.9], down: ['leaves', 0.6, 1], hit: 'leaves' },
+  ember: { warn: ['fire', 1.6, 0.5], down: ['fire', 1.1, 0.8], hit: 'fire' },
+  golem: { warn: ['clank', 0.5, 0.5], down: ['fall', 0.8, 0.9], hit: 'clank' },
+};
+const BOSS_VOICES: Record<BossKind, { shout: Shout; stun: Shout }> = {
+  terry: { shout: ['roar', 0.85, 0.9], stun: ['dizzy', 1, 0.7] },
+  maureen: { shout: ['shriek', 1, 0.45], stun: ['shriek', 1.4, 0.4] },
+  gravy: { shout: ['bark', 0.75, 0.9], stun: ['howl', 1, 0.7] },
+  colin: { shout: ['oaf', 0.8, 0.9], stun: ['dizzy', 0.8, 0.7] },
+  bronton: { shout: ['roar', 0.65, 0.9], stun: ['snore', 1, 1.2] },
+};
+const BOOMS: Record<ZoneLook, Shout> = {
+  slam: ['slam', 1, 0.75], bolt: ['crack', 1, 0.6], fire: ['fire', 1, 0.45], rock: ['rubble', 0.9, 0.8], ring: ['slam', 0.8, 0.55], charge: ['dash', 1, 0],
+  spikes: ['stab', 0.8, 0.45], geyser: ['fire', 0.7, 0.8], thorn: ['leaves', 1.1, 0.7], gaze: ['stone', 0.8, 0.9],
+};
+
+const VOLUME = 0.9;
+const CROSSFADE = 2.5;
+const VOICES_AT_ONCE = 26;
+
+/** Plays recorded sounds from public/sound. Nothing is fetched until the first click, tap or key press. */
 export class Sound {
   private context: AudioContext | null = null;
   private out!: GainNode;
-  private music!: GainNode;
-  private hiss!: AudioBuffer;
-  private tune: Tune | null = null;
+  private effects!: GainNode;
+  private echo!: ConvolverNode;
+  private echoGain!: GainNode;
+  private musicTone!: BiquadFilterNode;
+  private musicGain!: GainNode;
+  private clips: Record<string, [number, number][]> = {};
+  private sheet: AudioBuffer | null = null;
+  private readonly decks: { player: HTMLAudioElement; gain: GainNode }[] = [];
+  private deck = 0;
+  private list: string[] = [];
+  private song = 0;
+  private place: RealmId | null = null;
+  private air: { name: string; source: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private purr: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private readonly loops = new Map<string, Promise<AudioBuffer>>();
   private heat = 0;
-  private nextNote = 0;
-  private stepNo = 0;
+  private hushed = false;
+  private playing = 0;
+  private last = new Map<string, number>();
   muted: boolean;
 
   constructor() {
     this.muted = localStorage.getItem('tuna-muted') === '1';
-    setInterval(() => this.compose(), 60);
+    setInterval(() => this.turnOver(), 250);
+    document.addEventListener('visibilitychange', () => {
+      if (!this.context) return;
+      if (document.hidden) void this.context.suspend();
+      else void this.context.resume();
+      for (const { player } of this.decks) if (document.hidden) player.pause(); else if (player.src && player === this.decks[this.deck]!.player) void player.play().catch(() => {});
+    });
   }
 
   /** Browsers only allow sound after a click, tap or key press, so this is called from one. */
   unlock(): void {
     if (this.context) {
-      void this.context.resume();
+      if (this.context.state === 'suspended' && !document.hidden) void this.context.resume();
       return;
     }
     const context = new AudioContext();
     this.context = context;
     this.out = context.createGain();
     this.out.gain.value = this.muted ? 0 : VOLUME;
-    this.out.connect(context.createDynamicsCompressor()).connect(context.destination);
-    this.music = context.createGain();
-    this.music.gain.value = 0.5;
-    this.music.connect(this.out);
-    this.hiss = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
-    const data = this.hiss.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    const squeeze = context.createDynamicsCompressor();
+    squeeze.threshold.value = -14;
+    squeeze.ratio.value = 5;
+    this.out.connect(squeeze).connect(context.destination);
+    this.effects = context.createGain();
+    this.effects.connect(this.out);
+    this.echo = context.createConvolver();
+    this.echoGain = context.createGain();
+    this.effects.connect(this.echo).connect(this.echoGain).connect(this.out);
+    this.musicTone = context.createBiquadFilter();
+    this.musicTone.type = 'lowpass';
+    this.musicTone.frequency.value = 5000;
+    this.musicGain = context.createGain();
+    this.musicGain.gain.value = 0.5;
+    this.musicTone.connect(this.musicGain).connect(this.out);
+    for (let i = 0; i < 2; i++) {
+      const player = new Audio();
+      player.preload = 'auto';
+      const gain = context.createGain();
+      gain.gain.value = 0;
+      context.createMediaElementSource(player).connect(gain).connect(this.musicTone);
+      this.decks.push({ player, gain });
+      // Phones only let a player start later if it was first touched during a tap.
+      void player.play().catch(() => {});
+    }
+    // No sound is better than no game, so a failed download just stays quiet.
+    this.fetchEffects(context).catch(() => {});
+    const { place, list } = this;
+    this.place = null;
+    if (place) this.enter(place);
+    else if (list.length > 0) this.cue(list);
+  }
+
+  private async fetchEffects(context: AudioContext): Promise<void> {
+    const [clips, sheet] = await Promise.all([fetch('sound/effects.json').then((r) => r.json()), fetch('sound/effects.flac').then((r) => r.arrayBuffer())]);
+    this.sheet = await context.decodeAudioData(sheet as ArrayBuffer);
+    this.clips = clips as Record<string, [number, number][]>;
   }
 
   toggleMute(): boolean {
@@ -65,196 +140,257 @@ export class Sound {
     return this.muted;
   }
 
-  play(realm: RealmId | null): void {
-    this.tune = realm ? TUNES[realm] : null;
-    this.stepNo = 0;
-    if (this.context) this.nextNote = this.context.currentTime + 0.1;
+  // ---- music and air
+
+  /** Walks into a place: its music, its air and its echo. */
+  enter(place: RealmId): void {
+    const same = this.place === place && this.list === PLACES[place].tracks;
+    this.place = place;
+    if (!this.context || same) return;
+    const { tracks, air, echo } = PLACES[place];
+    this.cue(tracks);
+    this.echo.buffer = this.room(echo.seconds);
+    this.echoGain.gain.value = echo.wet;
+    this.setAir(air).catch(() => {});
   }
 
-  /** 0 is a stroll, 1 is a fight, 2 is a boss. Drums come and go with it. */
+  /** A boss brings their own band. */
+  boss(kind: BossKind): void {
+    this.cue([kind]);
+  }
+
+  silence(): void {
+    this.list = [];
+    this.fadeDecks(0.6);
+  }
+
+  /** 0 is a stroll, 1 is a fight, 2 is a boss. The music opens up and gets closer. */
   setHeat(heat: number): void {
+    if (heat === this.heat) return;
     this.heat = heat;
+    this.mix();
   }
 
-  /** Writes the next moment of music, a little ahead of time so it never stutters. */
-  private compose(): void {
-    const { context, tune } = this;
-    if (!context || !tune || context.state !== 'running' || document.hidden) return;
-    if (this.nextNote < context.currentTime - 1) this.nextNote = context.currentTime + 0.05;
-    while (this.nextNote < context.currentTime + 0.25) {
-      const at = this.nextNote - context.currentTime;
-      const beat = tune.beat * (this.heat === 2 ? 0.72 : this.heat === 1 ? 0.84 : 1);
-      const i = this.stepNo % 16;
-      const bar = Math.floor(this.stepNo / 16);
-      const pitch = (step: number): number => tune.root * 2 ** ((tune.scale[step % 7]! + 12 * Math.floor(step / 7)) / 12);
-      const read = (row: string): number | null => (row[i] === undefined || row[i] === '.' ? null : Number.parseInt(row[i]!, 16));
-      const lead = read(tune.lyre[(bar + (bar % 8 > 5 ? 1 : 0)) % tune.lyre.length]!);
-      if (lead !== null) this.pluck(at, pitch(lead) * (bar % 4 === 3 ? 1 : 2), 0.12);
-      const low = read(tune.low);
-      if (low !== null) {
-        this.note({ at, seconds: beat * 5, gain: 0.13, from: pitch(low) / 2, type: 'triangle', to: undefined }, this.music);
-        this.note({ at, seconds: beat * 6, gain: 0.05, from: pitch(low), type: 'sine' }, this.music);
-      }
-      if (this.heat > 0) {
-        if (i % 8 === 0 || (this.heat === 2 && i % 8 === 6)) this.note({ at, seconds: 0.18, gain: 0.5, from: 130, to: 44, type: 'sine' }, this.music);
-        if (i % 4 === 2 || (this.heat === 2 && i % 2 === 1)) this.rush({ at, seconds: 0.05, gain: 0.09, from: 5200, q: 0.8 }, this.music);
-        if (i % 8 === 4) this.rush({ at, seconds: 0.12, gain: 0.22, from: 1700, to: 700, q: 0.7 }, this.music);
-        if (this.heat === 2 && i % 4 === 0) this.note({ at, seconds: beat * 1.6, gain: 0.09, from: tune.root / 2, type: 'sawtooth' }, this.music);
-      }
-      this.nextNote += beat;
-      this.stepNo += 1;
+  /** Muffles everything behind a menu. */
+  hush(on: boolean): void {
+    if (on === this.hushed) return;
+    this.hushed = on;
+    this.mix();
+  }
+
+  private mix(): void {
+    if (!this.context) return;
+    const now = this.context.currentTime;
+    this.musicTone.frequency.setTargetAtTime(this.hushed ? 700 : [4200, 12000, 20000][this.heat]!, now, 0.5);
+    this.musicGain.gain.setTargetAtTime(this.hushed ? 0.34 : [0.46, 0.6, 0.66][this.heat]!, now, 0.4);
+  }
+
+  private cue(list: string[]): void {
+    this.list = list;
+    this.song = 0;
+    if (this.context) this.start(list[0]!);
+  }
+
+  private fadeDecks(seconds: number): void {
+    if (!this.context) return;
+    const now = this.context.currentTime;
+    for (const { player, gain } of this.decks) {
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setTargetAtTime(0, now, seconds / 3);
+      const { src } = player;
+      setTimeout(() => { if (player.src === src && gain.gain.value < 0.02) player.pause(); }, seconds * 1000 + 400);
     }
   }
 
-  private pluck(at: number, pitch: number, gain: number): void {
-    this.note({ at, seconds: 0.9, gain, from: pitch, type: 'triangle' }, this.music);
-    this.note({ at, seconds: 0.25, gain: gain * 0.4, from: pitch * 2.01, type: 'square' }, this.music);
+  private start(name: string): void {
+    if (!this.context) return;
+    this.fadeDecks(CROSSFADE * 0.7);
+    this.deck = 1 - this.deck;
+    const { player, gain } = this.decks[this.deck]!;
+    player.src = `sound/${name}.mp3`;
+    gain.gain.cancelScheduledValues(this.context.currentTime);
+    gain.gain.setTargetAtTime(1, this.context.currentTime, 0.5);
+    if (!document.hidden) void player.play().catch(() => {});
   }
 
-  /** Filtered noise that fades out: footsteps, thumps, smashes. */
-  private rush(o: { at?: number; seconds: number; gain: number; from: number; to?: number; q?: number; type?: BiquadFilterType }, into?: AudioNode): void {
-    const { context } = this;
-    if (!context || this.muted || o.gain < SILENT) return;
-    const start = context.currentTime + (o.at ?? 0);
+  /** Starts the next track a little before this one ends, so there's never a hole. */
+  private turnOver(): void {
+    if (!this.context || this.list.length === 0) return;
+    const { player } = this.decks[this.deck]!;
+    if (!Number.isFinite(player.duration) || player.duration - player.currentTime > CROSSFADE) return;
+    this.song = (this.song + 1) % this.list.length;
+    this.start(this.list[this.song]!);
+  }
+
+  private loop(name: string): Promise<AudioBuffer> {
+    let found = this.loops.get(name);
+    if (!found) this.loops.set(name, (found = fetch(`sound/${name}.mp3`).then((r) => r.arrayBuffer()).then((b) => this.context!.decodeAudioData(b))));
+    // Forget a failure, so walking back in tries again.
+    found.catch(() => this.loops.delete(name));
+    return found;
+  }
+
+  private async startLoop(name: string, volume: number): Promise<{ source: AudioBufferSourceNode; gain: GainNode }> {
+    const buffer = await this.loop(name);
+    const context = this.context!;
     const source = context.createBufferSource();
-    source.buffer = this.hiss;
-    const filter = context.createBiquadFilter();
-    filter.type = o.type ?? 'bandpass';
-    filter.Q.value = o.q ?? 1;
-    filter.frequency.setValueAtTime(o.from, start);
-    if (o.to) filter.frequency.exponentialRampToValueAtTime(o.to, start + o.seconds);
-    source.connect(filter).connect(this.fade(start, o.seconds, o.gain, into));
-    source.start(start, Math.random(), o.seconds + 0.05);
+    source.buffer = buffer;
+    source.loop = true;
+    source.loopStart = 0.05;
+    source.loopEnd = buffer.duration - 0.05;
+    const gain = context.createGain();
+    gain.gain.value = 0;
+    gain.gain.setTargetAtTime(volume, context.currentTime, 0.8);
+    source.connect(gain).connect(this.out);
+    source.start();
+    return { source, gain };
   }
 
-  /** A note that fades out: beeps, plucks, thuds. */
-  private note(o: { at?: number; seconds: number; gain: number; from: number; to?: number | undefined; type?: OscillatorType }, into?: AudioNode): void {
-    const { context } = this;
-    if (!context || this.muted || o.gain < SILENT) return;
-    const start = context.currentTime + (o.at ?? 0);
-    const wave = context.createOscillator();
-    wave.type = o.type ?? 'square';
-    wave.frequency.setValueAtTime(o.from, start);
-    if (o.to) wave.frequency.exponentialRampToValueAtTime(o.to, start + o.seconds);
-    wave.connect(this.fade(start, o.seconds, o.gain, into));
-    wave.start(start);
-    wave.stop(start + o.seconds + 0.05);
+  private async setAir(name: string | null): Promise<void> {
+    const old = this.air;
+    if (old?.name === name) return;
+    this.air = null;
+    if (old) {
+      old.gain.gain.setTargetAtTime(0, this.context!.currentTime, 0.4);
+      old.source.stop(this.context!.currentTime + 2);
+    }
+    if (!name) return;
+    const started = await this.startLoop(name, 0.7);
+    // Somewhere else by the time it arrived.
+    if (this.air !== null || !this.place || PLACES[this.place].air !== name) started.source.stop();
+    else this.air = { name, ...started };
   }
 
-  private fade(start: number, seconds: number, gain: number, into?: AudioNode): AudioNode {
-    const volume = this.context!.createGain();
-    volume.gain.setValueAtTime(0.0001, start);
-    volume.gain.exponentialRampToValueAtTime(gain, start + Math.min(0.008, seconds / 4));
-    volume.gain.exponentialRampToValueAtTime(0.0001, start + seconds);
-    volume.connect(into ?? this.out);
-    return volume;
-  }
-
-  private chord(pitches: number[], gap: number, seconds: number, gain: number, type: OscillatorType = 'triangle'): void {
-    pitches.forEach((from, i) => this.note({ at: i * gap, seconds, gain, from, type }));
-  }
-
-  swing(weapon: WeaponId, last: boolean): void {
-    const low = weapon === 'herring';
-    this.rush({ seconds: low ? 0.2 : 0.13, gain: 0.3, from: low ? 500 : 1100, to: low ? 1700 : 3600, q: 1.2 });
-    if (last) this.rush({ at: 0.03, seconds: 0.2, gain: 0.2, from: 2600, to: 700, q: 0.8 });
-    if (weapon === 'fork') this.note({ seconds: 0.1, gain: 0.05, from: 1900, to: 500, type: 'sawtooth' });
-  }
-
-  hit(big: boolean, wet: boolean): void {
-    this.note({ seconds: big ? 0.18 : 0.09, gain: big ? 0.5 : 0.3, from: big ? 170 : 230, to: 60, type: 'sine' });
-    this.rush({ seconds: big ? 0.16 : 0.07, gain: big ? 0.42 : 0.24, from: wet ? 900 : 2100, to: wet ? 300 : 700, q: 0.6 });
-  }
-
-  down(): void {
-    this.rush({ seconds: 0.35, gain: 0.3, from: 1800, to: 260, q: 0.6 });
-    this.note({ seconds: 0.3, gain: 0.16, from: 420, to: 70, type: 'triangle' });
-  }
-
-  hurt(): void {
-    this.note({ seconds: 0.2, gain: 0.26, from: 620, to: 240, type: 'sawtooth' });
-    this.rush({ seconds: 0.14, gain: 0.32, from: 700, to: 200, q: 0.7 });
-  }
-
-  dash(): void {
-    this.rush({ seconds: 0.2, gain: 0.26, from: 500, to: 2600, q: 1.3 });
-  }
-
-  special(): void {
-    this.note({ seconds: 0.6, gain: 0.34, from: 90, to: 260, type: 'sawtooth' });
-    this.rush({ seconds: 0.7, gain: 0.36, from: 400, to: 4200, q: 0.7 });
-    this.chord([392, 523, 659, 784], 0.05, 0.4, 0.1);
-  }
-
-  windup(): void {
-    this.note({ seconds: 0.12, gain: 0.06, from: 880, to: 1200, type: 'square' });
-  }
-
-  boom(size: number): void {
-    this.note({ seconds: 0.35, gain: 0.26 * size, from: 120, to: 34, type: 'sine' });
-    this.rush({ seconds: 0.4, gain: 0.26 * size, from: 900, to: 120, q: 0.5 });
-  }
-
-  thunder(): void {
-    this.rush({ seconds: 0.12, gain: 0.4, from: 5200, to: 1500, q: 0.5 });
-    this.rush({ at: 0.05, seconds: 0.5, gain: 0.26, from: 500, to: 90, q: 0.4 });
-  }
-
-  shot(): void {
-    this.note({ seconds: 0.16, gain: 0.08, from: 760, to: 320, type: 'triangle' });
-  }
-
-  vase(): void {
-    this.rush({ seconds: 0.22, gain: 0.36, from: 3400, to: 1100, q: 0.6 });
-    for (let i = 0; i < 5; i++) this.note({ at: Math.random() * 0.16, seconds: 0.12, gain: 0.07, from: 1700 + Math.random() * 2400, type: 'triangle' });
-  }
-
-  chest(): void {
-    this.chord([262, 330, 392, 523, 659, 784, 1047], 0.075, 0.5, 0.15);
-  }
-
-  level(): void {
-    this.chord([392, 494, 587, 784, 988], 0.07, 0.6, 0.14);
-  }
-
-  heal(): void {
-    this.chord([523, 659, 784], 0.06, 0.35, 0.1, 'sine');
-  }
-
-  gate(): void {
-    this.rush({ seconds: 0.7, gain: 0.26, from: 300, to: 1600, q: 0.8 });
-    this.chord([294, 440, 587], 0.1, 0.6, 0.1);
-  }
-
-  die(): void {
-    this.chord([392, 349, 294, 220, 147], 0.16, 0.4, 0.17);
-  }
-
-  nope(): void {
-    this.note({ seconds: 0.12, gain: 0.1, from: 180, to: 130, type: 'square' });
-  }
-
-  roar(): void {
-    this.note({ seconds: 0.9, gain: 0.34, from: 150, to: 62, type: 'sawtooth' });
-    this.note({ seconds: 0.9, gain: 0.2, from: 97, to: 48, type: 'square' });
-    this.rush({ seconds: 0.9, gain: 0.3, from: 700, to: 180, q: 0.6 });
-  }
-
-  win(): void {
-    this.chord([262, 330, 392, 523, 392, 523, 659, 784, 1047], 0.12, 0.8, 0.17);
-  }
-
-  tick(): void {
-    this.note({ seconds: 0.05, gain: 0.07, from: 740, type: 'square' });
-  }
-
-  /** A murmur for each word somebody says, until they have real voices. */
-  murmur(who: string, letter: number): void {
-    if (who === 'tuna') {
-      this.note({ seconds: 0.28, gain: 0.12, from: 620 + (letter % 5) * 40, to: 430, type: 'triangle' });
+  /** He purrs in his sleep. */
+  setPurr(on: boolean): void {
+    if (!this.context || on === (this.purr !== null)) return;
+    if (!on) {
+      this.purr!.gain.gain.setTargetAtTime(0, this.context.currentTime, 0.15);
+      this.purr!.source.stop(this.context.currentTime + 1);
+      this.purr = null;
       return;
     }
-    const base = { chorus: 210, phyllis: 330, sharon: 175, doorman: 125, terry: 100, gravy: 120, bronton: 74 }[who] ?? 200;
-    this.note({ seconds: 0.06, gain: 0.07, from: base * (1 + (letter % 7) * 0.05), to: base * 0.88, type: who === 'bronton' || who === 'terry' ? 'sawtooth' : 'triangle' });
+    void this.startLoop('purr', 1).then((p) => { if (this.purr) p.source.stop(); else this.purr = p; }).catch(() => {});
+  }
+
+  /** Noise that dies away, which is all an echo is. */
+  private room(seconds: number): AudioBuffer {
+    const context = this.context!;
+    const n = Math.round(context.sampleRate * seconds);
+    const buffer = context.createBuffer(2, n, context.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const data = buffer.getChannelData(c);
+      let soft = 0;
+      for (let i = 0; i < n; i++) {
+        soft += ((Math.random() * 2 - 1) - soft) * (0.5 - 0.35 * (i / n));
+        data[i] = soft * (1 - i / n) ** 3.2;
+      }
+    }
+    return buffer;
+  }
+
+  // ---- effects
+
+  /** Plays one take of a sound. `from` and `ear` place it left or right, and make far things quieter. */
+  play(name: string, o: { gain?: number; rate?: number; from?: Vec; ear?: Vec; delay?: number } = {}): void {
+    const { context, sheet } = this;
+    const takes = this.clips[name];
+    if (!context || !sheet || !takes || this.muted || context.state !== 'running' || this.playing >= VOICES_AT_ONCE) return;
+    const now = context.currentTime;
+    if (now - (this.last.get(name) ?? -1) < 0.03) return;
+    this.last.set(name, now);
+    let gain = o.gain ?? 0.8;
+    let pan = 0;
+    if (o.from && o.ear) {
+      gain /= 1 + (dist(o.from, o.ear) / 9) ** 2;
+      pan = clamp((o.from.x - o.ear.x) / 11, -0.75, 0.75);
+    }
+    if (gain < 0.02) return;
+    const [at, length] = takes[Math.floor(Math.random() * takes.length)]!;
+    const source = context.createBufferSource();
+    source.buffer = sheet;
+    source.playbackRate.value = (o.rate ?? 1) * (0.94 + Math.random() * 0.12);
+    const level = context.createGain();
+    level.gain.value = gain;
+    const side = context.createStereoPanner();
+    side.pan.value = pan;
+    source.connect(level).connect(side).connect(this.effects);
+    source.start(now + (o.delay ?? 0), at, length);
+    this.playing += 1;
+    source.onended = () => { this.playing -= 1; };
+  }
+
+  tick(): void { this.play('tick', { gain: 0.5 }); }
+  page(): void { this.play('page', { gain: 0.6 }); }
+  meow(): void { this.play('meow', { gain: 0.8 }); }
+  win(): void { this.play('riches', { gain: 0.5 }); this.play('gong', { gain: 0.6 }); }
+  shout(kind: BossKind): void {
+    const [name, rate, gain] = BOSS_VOICES[kind].shout;
+    this.play(name, { rate, gain });
+  }
+
+  /** The sound of one thing the rules say happened. */
+  react(e: SimEvent, w: World): void {
+    const ear = w.hero.at;
+    const say = ([name, rate, gain]: Shout, from?: Vec, delay = 0): void => this.play(name, { rate, gain, delay, ...(from ? { from, ear } : {}) });
+    const kindOf = (id: number): FoeKind | BossKind | undefined => w.foes.find((f) => f.id === id)?.kind;
+    switch (e.type) {
+      case 'swing':
+        if (e.weapon === 'yarn') this.play('toss', { gain: 0.45 });
+        else this.play(e.weapon === 'fork' ? 'stab' : e.weapon === 'opener' && e.stage < 2 ? 'swing' : 'swingBig', { gain: e.stage === 2 ? 0.7 : 0.5, rate: e.weapon === 'opener' ? 1 : 0.95 });
+        break;
+      case 'special':
+        this.play({ opener: 'dash', herring: 'slap', yarn: 'spell', fork: 'thunder', pan: 'pan' }[e.weapon], { gain: 0.9, rate: 0.9 });
+        this.play('boom', { gain: 0.5 });
+        this.play('meow', { gain: 0.35, rate: 1.2 });
+        break;
+      case 'tooAngry': case 'noFish': this.play('nope', { gain: 0.5 }); break;
+      case 'hurtFoe': {
+        const kind = kindOf(e.id);
+        const own = kind && kind in VOICES ? VOICES[kind as FoeKind].hit : 'hit';
+        this.play(e.big ? 'hitBig' : 'hit', { gain: e.big ? 0.8 : 0.55, from: e.at, ear });
+        if (own !== 'hit') this.play(own, { gain: 0.3, rate: 1.1, from: e.at, ear });
+        if (w.hero.weapon === 'herring') this.play('slap', { gain: 0.55, from: e.at, ear });
+        if (w.hero.weapon === 'pan') this.play('pan', { gain: 0.5, from: e.at, ear });
+        break;
+      }
+      case 'foeDown':
+        if (e.kind in VOICES) { say(VOICES[e.kind as FoeKind].down, e.at); this.play('pop', { gain: 0.6, from: e.at, ear }); }
+        break;
+      case 'windup': {
+        const kind = kindOf(e.id);
+        if (!kind) break;
+        if (kind in VOICES) say(VOICES[kind as FoeKind].warn, e.at);
+        else if (Math.random() < 0.5) say([BOSS_VOICES[kind as BossKind].shout[0], BOSS_VOICES[kind as BossKind].shout[1] * 1.15, 0.4], e.at);
+        break;
+      }
+      case 'hurtHero': this.play('hitBig', { gain: 0.8 }); this.play('hurt', { gain: 0.7 }); break;
+      case 'heroDown': this.play('die', { gain: 0.9 }); this.play('gong', { gain: 0.7, delay: 0.25, rate: 0.8 }); break;
+      case 'saved': this.play('meow', { gain: 0.7 }); this.play('level', { gain: 0.6 }); break;
+      case 'dash': this.play('dash', { gain: 0.5 }); break;
+      case 'shot':
+        if (e.look !== 'yarn') this.play({ soul: 'soul', arrow: 'arrow', fire: 'fire', spark: 'spell', shard: 'stone', coal: 'fire', venom: 'hiss' }[e.look], { gain: 0.45, from: e.at, ear });
+        break;
+      case 'clang': this.play('pan', { gain: 0.9, rate: 1.2 }); break;
+      case 'boom': if (!(e.look === 'fire' && e.r < 2)) say(BOOMS[e.look], e.at); if (e.look === 'slam' && e.r > 2) this.play('rubble', { gain: 0.4, from: e.at, ear }); break;
+      case 'zap': this.play('crack', { gain: 0.35, rate: 1.3 }); break;
+      case 'blink': this.play('ghost', { gain: 0.6, rate: 1.4, from: e.to, ear }); break;
+      case 'vase': this.play('smash', { gain: 0.8, from: e.at, ear }); break;
+      case 'chest': this.play('chest', { gain: 0.8 }); this.play('riches', { gain: 0.6, delay: 0.2 }); this.play('level', { gain: 0.6, delay: 0.3 }); break;
+      case 'treat': this.play('gold', { gain: 0.8 }); this.play('bell', { gain: 0.6, delay: 0.1 }); this.play('meow', { gain: 0.4, delay: 0.25 }); break;
+      case 'post': this.play('scratch', { gain: 0.7 }); this.play('bell', { gain: 0.6, delay: 0.15 }); break;
+      case 'pick': this.play('pick', { gain: 0.7 }); break;
+      case 'eat': this.play('eat', { gain: 0.8 }); if (Math.random() < 0.25) this.play('burp', { gain: 0.5, delay: 0.7, rate: 1.5 }); break;
+      case 'swap': this.play('stab', { gain: 0.35 }); break;
+      case 'level': this.play('level', { gain: 0.8 }); this.play('bell', { gain: 0.6, rate: 1.2 }); break;
+      case 'gate': this.play('gate', { gain: 0.8 }); this.play('bell', { gain: 0.5, delay: 0.2 }); break;
+      case 'wave': this.play('gong', { gain: 0.5, rate: 1.2 }); this.play('rubble', { gain: 0.5, delay: 0.05 }); break;
+      case 'bossWake': this.boss(e.kind); this.shout(e.kind); this.play('gong', { gain: 0.8 }); break;
+      case 'bossPhase': this.shout(e.kind); this.play('boom', { gain: 0.7 }); break;
+      case 'bossStun': say(BOSS_VOICES[e.kind].stun); if (e.why === 'wall') this.play('rubble', { gain: 0.8 }); this.play('giggle', { gain: 0.35, delay: 0.35 }); break;
+      case 'bossDown': this.play('boom', { gain: 1 }); this.play('slam', { gain: 0.8, delay: 0.17 }); this.play('riches', { gain: 0.6, delay: 0.6 }); this.play('gong', { gain: 0.8, delay: 0.5 }); break;
+      case 'leave': this.play('portal', { gain: 0.8 }); break;
+      default:
+    }
   }
 }

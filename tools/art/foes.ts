@@ -1,10 +1,10 @@
 import { FOOT } from '../../src/shared/spriteSize.ts';
+import { colin, ember, golem, hedge, maureen, satyr, type Pose } from './foesNew.ts';
 import { Ink } from './ink.ts';
 
 // Every monster faces right. The game flips them.
 
 const K = '#1a1230';
-type Pose = { i: number; act: 'move' | 'windup' | 'strike' | 'stun' };
 const wave = (i: number, n: number, off = 0): number => Math.sin(((i / n) + off) * Math.PI * 2);
 const sheet = (kind: string): { p: Ink; g: number; c: number } => {
   const s = FOOT[kind]!;
@@ -280,12 +280,13 @@ function bronton({ i, act }: Pose): Ink {
 
 export function foeFrames(): Record<string, Ink> {
   const out: Record<string, Ink> = {};
-  const all = { pot, snake, bones, shade, harpy, cherub, statue, terry, gravy, bronton };
+  const all = { pot, snake, bones, shade, harpy, cherub, statue, satyr, hedge, ember, golem, terry, maureen, gravy, colin, bronton };
   for (const [name, draw] of Object.entries(all)) {
     for (let i = 0; i < 4; i++) out[`${name}_move_${i}`] = draw({ i, act: 'move' });
     out[`${name}_windup_0`] = draw({ i: 0, act: 'windup' });
     for (let i = 0; i < 2; i++) out[`${name}_strike_${i}`] = draw({ i: i * 2 + 1, act: 'strike' });
-    if (['terry', 'gravy', 'bronton'].includes(name)) for (let i = 0; i < 2; i++) out[`${name}_stun_${i}`] = draw({ i: i * 2, act: 'stun' });
+    if (name === 'hedge') out['hedge_sleep_0'] = draw({ i: 0, act: 'sleep' });
+    if (['terry', 'maureen', 'gravy', 'colin', 'bronton'].includes(name)) for (let i = 0; i < 2; i++) out[`${name}_stun_${i}`] = draw({ i: i * 2, act: 'stun' });
   }
   return out;
 }

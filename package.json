@@ -1,6 +1,6 @@
 {
   "name": "wrath-of-tuna",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "An epic about a nap. The gods stole his sunbeam. He would like it back.",
   "private": true,
   "type": "module",
@@ -13,7 +13,9 @@
     "preview": "vite preview",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "art": "node tools/art/build.ts"
+    "art": "node tools/art/build.ts",
+    "vfx": "node tools/art/vfx.ts",
+    "sound": "node tools/sound/build.ts"
   },
   "dependencies": {
     "@fontsource/departure-mono": "^6.0.1",

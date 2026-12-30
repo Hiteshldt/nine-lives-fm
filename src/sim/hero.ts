@@ -10,6 +10,8 @@ export interface HeroSave {
   weapons: WeaponId[];
   weapon: WeaponId;
   relics: RelicId[];
+  /** Golden sardines found so far. */
+  treats: number;
   boons: Record<BoonId, number>;
   level: number;
   xp: number;
@@ -51,7 +53,7 @@ export interface Hero extends HeroSave {
 }
 
 export const newSave = (): HeroSave => ({
-  weapons: ['opener'], weapon: 'opener', relics: [], level: 1, xp: 0, lives: HERO.lives, sardines: HERO.sardines,
+  weapons: ['opener'], weapon: 'opener', relics: [], treats: 0, level: 1, xp: 0, lives: HERO.lives, sardines: HERO.sardines,
   boons: { claws: 0, fur: 0, zoomies: 0, grudge: 0, snack: 0, static: 0, arms: 0, finish: 0, feet: 0 },
 });
 
@@ -92,10 +94,24 @@ function strike(w: World, swing: Swing): void {
     }
     return;
   }
+  if (hero.weapon === 'pan') batBack(w, swing.angle, reachOf(hero) + 0.6, stats.arc + 0.5);
   const hit = foesInArc(w, hero.at, swing.angle, reachOf(hero), stats.arc);
   for (const foe of hit) hurtFoe(w, foe, damage, angleTo(hero.at, foe.at), stats.push * (last ? 1.7 : 1), last, 1);
   breakVases(w, hero.at, reachOf(hero), swing.angle, stats.arc);
   if (hero.weapon === 'fork' && last && hit[0]) chain(w, hit[0].at, new Set(hit.map((f) => f.id)), 2, 12);
+}
+
+/** Return to sender. */
+function batBack(w: World, angle: number, reach: number, arc: number): void {
+  for (const s of w.shots) {
+    if (s.mine || dist(s.at, w.hero.at) > reach || Math.abs(angleDelta(angle, angleTo(w.hero.at, s.at))) > arc) continue;
+    s.mine = true;
+    s.angle += Math.PI;
+    s.speed *= 1.8;
+    s.damage *= 3;
+    s.left = 2;
+    w.events.push({ type: 'clang', at: { ...s.at }, angle: s.angle });
+  }
 }
 
 /** Lightning that hops from foe to foe. */
@@ -128,8 +144,11 @@ function special(w: World, input: InputFrame): void {
     hero.safe = Math.max(hero.safe, 0.85);
   } else if (hero.weapon === 'herring') {
     zone(w, { look: 'slam', shape: 'ring', at: hero.at, r: 4.6, warn: 0.12, live: 0.36, damage: 46, mine: true, by: 'herring' });
+  } else if (hero.weapon === 'pan') {
+    batBack(w, 0, 5, Math.PI);
+    for (let i = 0; i < 8; i++) zone(w, { look: 'fire', at: along(hero.at, (i / 8) * Math.PI * 2, 2.2), r: 1.25, warn: 0.06 + i * 0.03, live: 0.7, damage: 19, mine: true, by: 'pan' });
   } else if (hero.weapon === 'yarn') {
-    for (let i = 0; i < 10; i++) shoot(w, { look: 'yarn', at: hero.at, angle: aimed(w, input, false) + (i / 10) * Math.PI * 2, speed: 13, damage: 16, mine: true, r: 0.4, seconds: 0.42, by: 'yarn' });
+    for (let i = 0; i < 10; i++) shoot(w, { look: 'yarn', at: hero.at, angle: aimed(w, input, false) + (i / 10) * Math.PI * 2, speed: 13, damage: 11, mine: true, r: 0.4, seconds: 0.42, by: 'yarn' });
   } else {
     const near = w.foes.filter((f) => f.hp > 0 && dist(f.at, hero.at) < 8).sort((a, b) => dist(a.at, hero.at) - dist(b.at, hero.at)).slice(0, 6);
     for (const f of near) zone(w, { look: 'bolt', at: f.at, r: 1.1, warn: 0.12, live: 0.1, damage: 52, mine: true, by: 'fork' });
@@ -169,7 +188,7 @@ export function stepHero(w: World, input: InputFrame): void {
     w.deeds.napSeconds += DT;
     hero.hp = Math.min(hero.maxHp, hero.hp + HERO.napHeals * DT);
   }
-  if (hero.relics.includes('bell')) hero.fury = Math.min(HERO.fury.max, hero.fury + 2.5 * DT);
+  if (hero.relics.includes('bell')) hero.fury = Math.min(HERO.fury.max, hero.fury + 2 * DT);
 
   if (input.eat) eat(w);
   if (input.swap && hero.weapons.length > 1 && !hero.swing) {

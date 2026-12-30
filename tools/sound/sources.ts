@@ -1,0 +1,123 @@
+// Where every sound comes from. All of it is CC0 (public domain), from opengameart.org.
+// Pack names are the page addresses: opengameart.org/content/<pack>.
+
+export interface Pack {
+  by: string;
+  page: string;
+  /** The file to fetch. Zips are unpacked. */
+  file: string;
+}
+
+export const PACKS: Record<string, Pack> = {
+  rpg: { by: 'rubberduck', page: '80-cc0-rpg-sfx', file: '80-CC0-RPG-SFX_0.zip' },
+  creatures: { by: 'rubberduck', page: '80-cc0-creature-sfx', file: '80-CC0-creature-SFX_0.zip' },
+  breaking: { by: 'rubberduck', page: '75-cc0-breaking-falling-hit-sfx', file: 'sfx_breaking_and_falling.zip' },
+  hundred: { by: 'rubberduck', page: '100-cc0-sfx', file: '100-CC0-SFX_0.zip' },
+  hundred2: { by: 'rubberduck', page: '100-cc0-sfx-2', file: 'sfx_100_v2.zip' },
+  bangs: { by: 'rubberduck', page: '25-cc0-bang-firework-sfx', file: '25-CC0-bang-sfx.zip' },
+  metalwood: { by: 'rubberduck', page: '100-cc0-metal-and-wood-sfx', file: '100-CC0-wood-metal-SFX.zip' },
+  water: { by: 'rubberduck', page: '40-cc0-water-splash-slime-sfx', file: 'water-splash-slime-sfx.zip' },
+  swishes: { by: 'artisticdude', page: 'swishes-sound-pack', file: 'swishes.zip' },
+  clashes: { by: 'StarNinjas', page: '20-sword-sound-effects-attacks-and-clashes', file: 'sword_clash_-_starninjas_0.zip' },
+  mew: { by: 'AntumDeluge', page: 'kitten-mew', file: 'kitten_mew-1_0.ogg' },
+  meow: { by: 'IgnasD', page: 'meow', file: 'Meow_0.ogg' },
+  softmew: { by: 'Kerzoven', page: 'cat-purr-meow', file: 'cat_softmew.wav' },
+  hungry: { by: 'Kerzoven', page: 'cat-purr-meow', file: 'cat_mewfood.wav' },
+  purr: { by: 'Kerzoven', page: 'cat-purr-meow', file: 'cat_purrsleepy_loop.ogg' },
+  magic: { by: 'JaggedStone', page: 'magic-spell-sfx', file: 'magical_1.ogg' },
+  teleport: { by: 'Ogrebane', page: 'teleport-spell', file: 'teleport.wav' },
+  birds: { by: 'isaiah658', page: 'ambient-bird-sounds', file: 'birds-isaiah658_0.ogg' },
+  cave: { by: 'JaggedStone', page: 'loopable-dungeon-ambience', file: 'dungeon_ambient_1_0.ogg' },
+  hearth: { by: 'PagDev', page: 'fireplace-sound-loop', file: 'fire.wav' },
+  breeze: { by: 'IgnasD', page: 'wind', file: 'Wind.ogg' },
+  greek: { by: 'Spring Spring', page: 'experimenting-with-greek-instrument-samples', file: 'greek%20instruments_0.ogg' },
+  greekBoss: { by: 'Spring Spring', page: 'experimenting-with-greek-instrument-samples', file: 'greek%20boss%20battle_0.ogg' },
+  exploration: { by: 'RandomMind', page: 'medieval-exploration', file: 'Exploration_0.mp3' },
+  sirens: { by: 'cynicmusic', page: 'sirens-in-darkness', file: '012_Sirens_in_Darkness_0.mp3' },
+  bards: { by: 'RandomMind', page: 'medieval-the-bards-tale', file: 'The_Bards_Tale.mp3' },
+  battle: { by: 'RandomMind', page: 'medieval-battle', file: 'battle_8.mp3' },
+  crystal: { by: 'cynicmusic', page: 'crystal-cave-song18', file: 'song18_0.mp3' },
+  battleA: { by: 'cynicmusic', page: 'battle-theme-a', file: 'battleThemeA_0.mp3' },
+  dungeon: { by: 'yd', page: 'dungeon-ambience', file: 'dungeon002_0.ogg' },
+  heaven: { by: 'beardalaxy', page: 'heaven-theme-loop', file: 'heaven_in_game_0.ogg' },
+  heavenly: { by: 'isaiah658', page: 'heavenly-loop', file: 'Heavenly%20Loop_0.ogg' },
+  pursuit: { by: 'Emma_MA', page: 'determined-pursuit-epic-orchestra-loop', file: 'determined_pursuit_loop.wav' },
+  cleyton: { by: 'CleytonKauffman', page: 'boss-battle-theme', file: 'CleytonRX%20-%20Battle%20RPG%20Theme%20Var_0.ogg' },
+  epic: { by: 'SubspaceAudio', page: 'boss-battle-music', file: 'Juhani%20Junkala%20-%20Epic%20Boss%20Battle%20%5BSeamlessly%20Looping%5D.wav' },
+};
+
+/** A clip: the pack, the file inside it, and how to bend it. */
+type Clip = [pack: string, file: string, o?: { rate?: number; from?: number; to?: number; gain?: number }];
+
+/** Several takes of the same thing, so a fight doesn't sound like a machine. */
+export const EFFECTS: Record<string, Clip[]> = {
+  swing: [['swishes', 'swish-1.wav'], ['swishes', 'swish-5.wav'], ['swishes', 'swish-10.wav'], ['swishes', 'swish-11.wav']],
+  swingBig: [['swishes', 'swish-9.wav', { rate: 0.62 }], ['swishes', 'swish-7.wav', { rate: 0.66 }], ['swishes', 'swish-3.wav', { rate: 0.6 }]],
+  stab: [['rpg', 'blade_02.ogg'], ['rpg', 'blade_03.ogg'], ['rpg', 'blade_01.ogg']],
+  toss: [['swishes', 'swish-2.wav', { rate: 1.2 }], ['swishes', 'swish-4.wav', { rate: 1.25 }]],
+  pan: [['hundred', 'gong_02.ogg', { rate: 1.7 }], ['metalwood', 'metal_sheet_05.ogg', { rate: 1.2 }], ['metalwood', 'metal_sheet_01.ogg', { rate: 1.25 }]],
+  hit: [['breaking', 'bfh1_hit_06.ogg'], ['breaking', 'bfh1_hit_08.ogg'], ['hundred', 'slam_04.ogg', { rate: 1.3 }], ['breaking', 'bfh1_hit_01.ogg']],
+  hitBig: [['hundred', 'slam_02.ogg'], ['hundred', 'slam_06.ogg'], ['bangs', 'bang_08.ogg']],
+  slap: [['water', 'splash_03.ogg'], ['water', 'splash_05.ogg'], ['water', 'splash_08.ogg']],
+  clank: [['clashes', 'sword_clash.2.ogg'], ['clashes', 'sword_clash.4.ogg'], ['clashes', 'sword_clash.5.ogg']],
+  smash: [['breaking', 'bfh1_glass_breaking_02.ogg', { rate: 0.7 }], ['breaking', 'bfh1_glass_breaking_05.ogg', { rate: 0.65 }], ['hundred', 'dishes_01.ogg'], ['hundred', 'dishes_02.ogg']],
+  rubble: [['breaking', 'bfh1_rock_breaking_02.ogg'], ['breaking', 'bfh1_rock_falling_01.ogg'], ['breaking', 'bfh1_rock_falling_03.ogg']],
+  slam: [['bangs', 'bang_03.ogg'], ['bangs', 'bang_09.ogg'], ['bangs', 'cannon_02.ogg']],
+  boom: [['bangs', 'bang_06.ogg', { rate: 0.75 }], ['bangs', 'cannon_01.ogg', { rate: 0.8 }]],
+  fire: [['rpg', 'spell_fire_06.ogg'], ['rpg', 'spell_fire_07.ogg'], ['rpg', 'spell_fire_05.ogg']],
+  crack: [['bangs', 'cannon_04.ogg', { rate: 1.1 }], ['bangs', 'bang_04.ogg', { rate: 1.1 }]],
+  thunder: [['hundred2', 'sfx100v2_thunder_01.ogg', { from: 0.7, to: 4.2 }]],
+  dash: [['hundred2', 'sfx100v2_air_03.ogg']],
+  spell: [['rpg', 'spell_01.ogg'], ['rpg', 'spell_02.ogg']],
+  soul: [['creatures', 'breath.ogg', { rate: 0.8 }], ['rpg', 'spell_02.ogg', { rate: 0.6 }]],
+  arrow: [['hundred', 'spring_03.ogg', { rate: 1.4 }], ['hundred', 'spring_04.ogg', { rate: 1.5 }]],
+  stone: [['breaking', 'bfh1_rock_breaking_01.ogg', { rate: 1.2 }], ['rpg', 'item_stone_03.ogg', { rate: 0.7 }]],
+  leaves: [['rpg', 'creature_misc_03.ogg'], ['rpg', 'creature_misc_04.ogg'], ['rpg', 'creature_misc_08.ogg']],
+  hiss: [['creatures', 'spit_01.ogg'], ['creatures', 'spit_02.ogg'], ['creatures', 'spit_03.ogg']],
+  squawk: [['creatures', 'scream_01.ogg', { rate: 1.35 }], ['creatures', 'scream_02.ogg', { rate: 1.5 }]],
+  giggle: [['creatures', 'cute_04.ogg', { rate: 1.2 }], ['creatures', 'cute_09.ogg', { rate: 1.25 }], ['creatures', 'cute_05.ogg', { rate: 1.1 }]],
+  grumble: [['creatures', 'grunt_01.ogg'], ['creatures', 'grunt_03.ogg'], ['creatures', 'grunt_05.ogg']],
+  ghost: [['rpg', 'creature_monster_03.ogg', { rate: 1.3 }], ['rpg', 'creature_monster_04.ogg', { rate: 1.3 }]],
+  bark: [['creatures', 'barking_01.ogg', { rate: 0.85 }], ['creatures', 'barking_02.ogg', { rate: 0.8 }]],
+  howl: [['creatures', 'howl.ogg', { rate: 0.7 }]],
+  roar: [['rpg', 'creature_roar_03.ogg', { rate: 0.85 }], ['creatures', 'roar_02.ogg', { rate: 0.75 }], ['rpg', 'creature_roar_02.ogg', { rate: 0.8 }]],
+  shriek: [['creatures', 'scream_02.ogg', { rate: 0.85 }]],
+  oaf: [['creatures', 'troll_02.ogg', { rate: 0.8 }], ['creatures', 'grunt_02.ogg', { rate: 0.8 }]],
+  snore: [['creatures', 'snore.ogg', { rate: 0.6 }]],
+  dizzy: [['hundred', 'spring_01.ogg'], ['hundred', 'spring_02.ogg']],
+  down: [['creatures', 'hurt_02.ogg'], ['creatures', 'hurt_05.ogg'], ['creatures', 'hurt_01.ogg']],
+  pop: [['hundred', 'plop_01.ogg'], ['hundred', 'plop_02.ogg']],
+  hurt: [['mew', '', { rate: 1.25 }], ['mew', '', { rate: 1.1 }]],
+  die: [['hungry', '', { rate: 0.8 }]],
+  meow: [['meow', ''], ['softmew', ''], ['hungry', '', { rate: 1.1 }]],
+  tick: [['rpg', 'item_gem_02.ogg']],
+  pick: [['rpg', 'item_gem_03.ogg'], ['rpg', 'item_gem_01.ogg']],
+  gold: [['rpg', 'item_coins_02.ogg'], ['rpg', 'item_coins_03.ogg']],
+  chest: [['hundred', 'wooded_box_open.ogg']],
+  riches: [['rpg', 'item_coins_04.ogg']],
+  level: [['magic', '']],
+  bell: [['hundred', 'bell_01.ogg'], ['hundred', 'bell_03.ogg']],
+  gong: [['hundred', 'gong_01.ogg', { rate: 0.8 }]],
+  gate: [['rpg', 'chain_03.ogg', { rate: 0.8 }]],
+  fall: [['metalwood', 'metal_falling_02.ogg']],
+  nope: [['hundred', 'spring_08.ogg', { rate: 0.8 }]],
+  eat: [['creatures', 'eat_01.ogg'], ['creatures', 'eat_02.ogg']],
+  burp: [['creatures', 'burp_02.ogg']],
+  scratch: [['breaking', 'bfh1_wood_breaking_01.ogg', { rate: 1.2 }]],
+  page: [['rpg', 'book_01.ogg']],
+  portal: [['teleport', '']],
+  step: [['hundred2', 'sfx100v2_footstep_01.ogg'], ['hundred2', 'sfx100v2_footstep_02.ogg']],
+};
+
+/** Long things, one file each. `to` cuts them short, and `gain` evens them out. */
+export const TRACKS: Record<string, { pack: string; from?: number; to?: number; mono?: boolean; loud?: number }> = {
+  ruins_1: { pack: 'greek' }, ruins_2: { pack: 'exploration', to: 125 },
+  garden_1: { pack: 'bards', to: 110 }, garden_2: { pack: 'sirens', to: 120 },
+  below_1: { pack: 'crystal' }, below_2: { pack: 'dungeon', to: 90 },
+  forge_1: { pack: 'battle' },
+  above_1: { pack: 'heaven' }, above_2: { pack: 'heavenly' },
+  terry: { pack: 'battleA' }, maureen: { pack: 'greekBoss' }, gravy: { pack: 'pursuit' }, colin: { pack: 'cleyton' }, bronton: { pack: 'epic' },
+  air_birds: { pack: 'birds', to: 32, mono: true, loud: -30 }, air_cave: { pack: 'cave', to: 40, mono: true, loud: -28 },
+  air_fire: { pack: 'hearth', to: 24, mono: true, loud: -28 }, air_wind: { pack: 'breeze', mono: true, loud: -30 },
+  purr: { pack: 'purr', mono: true, loud: -24 },
+};

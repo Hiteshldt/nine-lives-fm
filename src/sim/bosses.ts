@@ -1,18 +1,21 @@
 import { along, angleTo, dist, turnTowards } from './geometry.ts';
 import { hurtHero, shoot, zone } from './combat.ts';
 import { blocked, slide } from './terrain.ts';
-import { DIFFICULTY, DT, HERO } from './tuning.ts';
-import type { BossKind } from './types.ts';
+import { BOSSES, DIFFICULTY, DT, HERO } from './tuning.ts';
+import type { BossKind, BossSlip } from './types.ts';
 import type { Foe, World } from './world.ts';
 
 /**
  * Bosses take turns: warn, attack, rest. `plan` is the attack they've picked, `count` is how far through it they are.
  * Past half health they get angrier and add a trick. Each one also has a way of making a fool of itself, and that's
- * the moment to hit it: Terry runs into things, Gravy's heads argue, Bronton yawns.
+ * the moment to hit it: Terry runs into things, Maureen catches sight of her hair, Gravy's heads argue, Colin looks for
+ * his contact lens, Bronton yawns.
  */
-const WHO: Record<BossKind, string> = { terry: 'Terry', gravy: 'Gravy', bronton: 'Bronton' };
+const WHO: Record<BossKind, string> = { terry: 'Terry', maureen: 'Maureen', gravy: 'Gravy', colin: 'Colin', bronton: 'Bronton' };
 const PLANS: Record<BossKind, [string[], string[]]> = {
   terry: [['charge', 'stomp', 'charge', 'swipe'], ['charge', 'rocks', 'charge', 'stomp', 'swipe']],
+  maureen: [['gaze', 'snakes', 'spit', 'gaze', 'mirror'], ['gaze', 'whip', 'snakes', 'gaze', 'spit', 'mirror']],
+  colin: [['hammer', 'coals', 'hammer', 'lens'], ['hammer', 'quake', 'coals', 'bellows', 'lens']],
   gravy: [['fan', 'pounce', 'fan', 'howl', 'argue'], ['fan', 'pounce', 'howl', 'breath', 'pounce', 'argue']],
   bronton: [['bolts', 'fan', 'slam', 'yawn'], ['bolts', 'walls', 'spiral', 'slam', 'babies', 'yawn']],
 };
@@ -22,7 +25,7 @@ function rest(foe: Foe, seconds: number): void {
   foe.t = seconds;
 }
 
-function stun(w: World, foe: Foe, kind: BossKind, seconds: number, why: 'wall' | 'argue' | 'yawn'): void {
+function stun(w: World, foe: Foe, kind: BossKind, seconds: number, why: BossSlip): void {
   foe.mode = 'stun';
   foe.t = seconds;
   foe.plan = '';
@@ -35,7 +38,7 @@ function choose(w: World, foe: Foe, kind: BossKind): void {
   foe.turn += 1;
   foe.count = 0;
   foe.mode = 'windup';
-  const warn = { charge: 0.75, stomp: 0.6, swipe: 0.5, rocks: 0.4, fan: 0.55, pounce: 0.55, howl: 0.7, breath: 0.7, bolts: 0.4, walls: 0.5, slam: 0.7, spiral: 0.5, babies: 0.4, argue: 0, yawn: 0 }[foe.plan] ?? 0.5;
+  const warn = { charge: 0.75, stomp: 0.6, swipe: 0.5, rocks: 0.4, fan: 0.55, pounce: 0.55, howl: 0.7, breath: 0.7, bolts: 0.4, walls: 0.5, slam: 0.7, spiral: 0.5, babies: 0.4, gaze: 0.5, snakes: 0.4, spit: 0.5, whip: 0.6, hammer: 0.75, coals: 0.4, quake: 0.7, bellows: 0.6, argue: 0, yawn: 0, mirror: 0, lens: 0 }[foe.plan] ?? 0.5;
   foe.t = warn * DIFFICULTY[w.difficulty].warning;
   if (warn > 0) w.events.push({ type: 'windup', id: foe.id, at: { ...foe.at } });
   if (foe.plan === 'charge') zone(w, { look: 'charge', shape: 'line', at: foe.at, angle: angleTo(foe.at, w.hero.at), r: 13, width: 0.9, warn, live: 0.01, damage: 0, by: 'Terry' });
@@ -163,6 +166,66 @@ function perform(w: World, foe: Foe, kind: BossKind): void {
       if (w.foes.filter((f) => f.hp > 0 && f.kind === 'cherub').length < 2) for (const s of [-1, 1]) w.spawn('cherub', { x: foe.at.x + s * 2.5, y: foe.at.y + 1 }, -1);
       rest(foe, 0.8);
       return;
+    case 'gaze': {
+      // She looks where you are, then where you're going. Get behind something.
+      zone(w, { look: 'gaze', shape: 'line', at: along(foe.at, aim, 0.4), angle: aim, r: 15, width: 1.15, warn: 0.85, live: 0.4, damage: 25, by });
+      foe.heading = aim;
+      foe.count += 1;
+      if (foe.count < (angry ? 4 : 2)) foe.t = 0.75;
+      else rest(foe, 1.1);
+      return;
+    }
+    case 'snakes':
+      for (let i = w.foes.filter((f) => f.hp > 0 && f.kind === 'snake').length; i < (angry ? 4 : 3); i++) w.spawn('snake', slide(w.terrain, along(foe.at, w.random() * 6.3, 1.8), 0.4), -1);
+      rest(foe, 0.8);
+      return;
+    case 'spit':
+      for (let i = 0; i < 5; i++) shoot(w, { look: 'venom', at: along(foe.at, aim, 0.9), angle: aim + (i - 2) * 0.2 + (foe.count % 2 ? 0.1 : 0), speed: angry ? 7.6 : 6.4, damage: 13, r: 0.28, by });
+      foe.count += 1;
+      if (foe.count < (angry ? 4 : 3)) foe.t = 0.5;
+      else rest(foe, 0.9);
+      return;
+    case 'whip':
+      zone(w, { look: 'ring', shape: 'ring', at: foe.at, r: 8, warn: 0.02, live: 1, damage: 16, by });
+      for (let i = 0; i < 10; i++) shoot(w, { look: 'venom', at: foe.at, angle: (i / 10) * Math.PI * 2 + foe.count * 0.31, speed: 5, damage: 12, r: 0.28, by });
+      foe.count += 1;
+      if (foe.count < 3) foe.t = 0.7;
+      else rest(foe, 1);
+      return;
+    case 'hammer':
+      // One, two, three, each a step closer.
+      foe.heading = aim;
+      foe.at = slide(w.terrain, along(foe.at, aim, Math.min(1.4, Math.max(0, dist(foe.at, hero.at) - 2))), foe.r);
+      zone(w, { look: 'slam', at: along(foe.at, aim, 1.9), r: 2.2, warn: 0.3, live: 0.12, damage: 26, by });
+      foe.count += 1;
+      if (foe.count < (angry ? 4 : 3)) foe.t = 0.72;
+      else rest(foe, 1);
+      return;
+    case 'coals':
+      for (let i = 0; i < (angry ? 3 : 2); i++) zone(w, { look: 'fire', at: i === 0 ? hero.at : along(hero.at, w.random() * 6.3, 1.6 + w.random() * 3), r: 1.25, warn: 0.8, live: 1.1, damage: 17, by: 'a hot coal' });
+      foe.count += 1;
+      if (foe.count < 5) foe.t = 0.36;
+      else rest(foe, 0.9);
+      return;
+    case 'quake':
+      zone(w, { look: 'ring', shape: 'ring', at: foe.at, r: 11, warn: 0.02, live: 1.4, damage: 18, by });
+      foe.count += 1;
+      if (foe.count < 3) foe.t = 0.55;
+      else rest(foe, 1.1);
+      return;
+    case 'bellows': {
+      // A wall of fire that sweeps round. Walk with it.
+      const way = foe.side;
+      if (foe.count === 0) foe.target = { x: Math.cos(aim - way * 0.9), y: Math.sin(aim - way * 0.9) };
+      const start = Math.atan2(foe.target.y, foe.target.x);
+      zone(w, { look: 'fire', shape: 'line', at: along(foe.at, start + way * foe.count * 0.3, 0.9), angle: start + way * foe.count * 0.3, r: 9, width: 0.6, warn: 0.5, live: 0.35, damage: 18, by });
+      foe.count += 1;
+      if (foe.count < 8) foe.t = 0.16;
+      else rest(foe, 1.4);
+      return;
+    }
+    case 'mirror': stun(w, foe, kind, 2.6, 'mirror'); return;
+    case 'lens': stun(w, foe, kind, 2.8, 'lens'); return;
     case 'argue': stun(w, foe, kind, 2.6, 'argue'); return;
     case 'yawn': stun(w, foe, kind, 2.4, 'yawn'); return;
     default: rest(foe, 0.5);
@@ -199,7 +262,7 @@ export function stepBoss(w: World, foe: Foe): void {
       return;
     case 'recover': {
       foe.heading = turnTowards(foe.heading, aim, 3 * DT);
-      const speed = { terry: 2.4, gravy: 2.8, bronton: 1.5 }[kind];
+      const { speed } = BOSSES[kind];
       if (dist(foe.at, hero.at) > foe.r + 1.6) {
         const to = slide(w.terrain, along(foe.at, aim, speed * DT), foe.r);
         if (!blocked(w.terrain, to, foe.r * 0.6)) foe.at = to;

@@ -1,7 +1,8 @@
 import { Ground } from '../../src/sim/terrain.ts';
 import type { RealmDef, RealmId } from '../../src/sim/types.ts';
+import { CLIFF } from '../../src/shared/spriteSize.ts';
 import { mix } from './ink.ts';
-import { dice, Pixels, rgba } from './pixels.ts';
+import { dice, Pixels } from './pixels.ts';
 
 const PX = 16;
 
@@ -41,6 +42,16 @@ const LOOKS: Record<RealmId, Look> = {
     mosaic: ['#c4ab86', '#d6c09a', '#e6d4ae', '#f0e2c0'], bridge: ['#7a5638', '#94693f', '#ab7f4d', '#c39a62'], accent: '#b8503a', accent2: '#2f7f8c',
     cliff: ['#6d4d3c', '#8a6448', '#a67d58', '#c0986c'], rim: '#b9c767', tuft: ['#a9bb5c', '#4f6a38'], flowers: ['#f4e3c4', '#e8794e', '#f2c14e', '#c97bb0'],
   },
+  garden: {
+    grass: ['#357a4e', '#429158', '#57a862', '#74c072'], stone: ['#c0a8ac', '#d2bdbf', '#e2d1d0', '#f2e6e2'], path: ['#c98f8a', '#d9a59c', '#e6bbae', '#f2d2c2'],
+    mosaic: ['#d0b4bc', '#e0c8cc', '#eedcdc', '#fbeeea'], bridge: ['#7a4a50', '#985f5c', '#b67a6c', '#d49a82'], accent: '#d84a86', accent2: '#3f9a8c',
+    cliff: ['#4a3a4e', '#6a5262', '#8a6c76', '#b08e8c'], rim: '#a8e07a', tuft: ['#9adf7c', '#2c6a46'], flowers: ['#ffffff', '#ff8ab8', '#ffd766', '#c88af0', '#ff8ab8'],
+  },
+  forge: {
+    grass: ['#3a2430', '#482c36', '#58363c', '#6c4444'], stone: ['#4a3a4c', '#5a485a', '#6c5868', '#826c78'], path: ['#5a3c3c', '#6c4a44', '#80584e', '#946a5a'],
+    mosaic: ['#4c3844', '#5e4650', '#72565c', '#88686a'], bridge: ['#5a4238', '#7c5a44', '#a07650', '#c8975c'], accent: '#ff8a3c', accent2: '#c8843c',
+    cliff: ['#1c1018', '#2c1922', '#40242c', '#583238'], rim: '#a05a48', tuft: ['#8a4a40', '#2c1a22'], flowers: ['#ff7a2c', '#ffd04a', '#ff5a3c', '#ff7a2c'],
+  },
   below: {
     grass: ['#33264f', '#3d2e5c', '#48376a', '#544179'], stone: ['#453c63', '#524872', '#605583', '#6f6394'], path: ['#5a4a6e', '#68567c', '#77648b', '#86739a'],
     mosaic: ['#3a3158', '#483d69', '#574a7a', '#675a8c'], bridge: ['#8a7f92', '#a59aa8', '#c0b5bd', '#d8cfd0'], accent: '#38c7b4', accent2: '#e0594a',
@@ -52,8 +63,6 @@ const LOOKS: Record<RealmId, Look> = {
     cliff: ['#7a6bb0', '#9284c4', '#ab9fd8', '#c6bcea'], rim: '#ffffff', tuft: ['#c8f0d8', '#5f9c8c'], flowers: ['#ffffff', '#ffd36b', '#f6a5c8', '#a5c4ff'],
   },
 };
-
-const CLIFF = 30;
 
 /** Paints a whole realm's floor as one picture, so no two steps look the same. */
 export function paintGround(realm: RealmDef): Pixels {
@@ -70,6 +79,16 @@ export function paintGround(realm: RealmDef): Pixels {
   const kind = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) kind[y * w + x] = cell(x + (wobX(x / 9, y / 9) - 0.5) * 11, y + (wobY(x / 9, y / 9) - 0.5) * 11);
   const at = (x: number, y: number): number => (x < 0 || y < 0 || x >= w || y >= h ? 0 : kind[y * w + x]!);
+  // How far each pixel is from a drop, up to 12.
+  const edge = new Uint8Array(w * h).fill(12);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let j = 0; j < w * h; j++) {
+      const k = pass === 0 ? j : w * h - 1 - j, x = k % w, back = pass === 0 ? 1 : -1;
+      if (kind[k] === Ground.none) { edge[k] = 0; continue; }
+      const side = x - back >= 0 && x - back < w ? edge[k - back]! : 12, up = k - back * w >= 0 && k - back * w < w * h ? edge[k - back * w]! : 12;
+      edge[k] = Math.min(edge[k]!, side + 1, up + 1);
+    }
+  }
   const { x: ax, y: ay, rx, ry } = realm.boss.arena;
   const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
   const shade = (ramp: string[], v: number, x: number, y: number): string => ramp[Math.max(0, Math.min(ramp.length - 1, Math.floor(v * ramp.length + (BAYER[(y % 4) * 4 + (x % 4)]! / 16 - 0.5) * 0.55)))]!;
@@ -119,6 +138,11 @@ export function paintGround(realm: RealmDef): Pixels {
         else if (d < 0.17 && Math.cos(a * 8) > 0.2 + d * 3) color = look.accent;
         else if (d > 0.22 && d < 0.47 && Math.abs(Math.sin(a * 6)) < 0.05 / d) color = mix(color, look.accent2, 0.65);
       }
+      // Sun and shade in big soft patches, a warmer tone here and there, and darker towards the edges.
+      const patch = broad(x / 90 + 7, y / 90) - 0.5, near = edge[y * w + x]!;
+      const dim = near < 9 ? 0.2 * (1 - near / 9) : 0;
+      color = mix(color, patch > 0 ? look.rim : look.cliff[1]!, Math.abs(patch) * 0.34);
+      if (dim > 0) color = mix(color, look.cliff[0]!, Math.floor(dim * 12) / 12);
       p.set(x, y, color);
     }
   }
@@ -127,13 +151,20 @@ export function paintGround(realm: RealmDef): Pixels {
   for (let x = 0; x < w; x++) {
     for (let y = 1; y < h; y++) {
       if (at(x, y - 1) === Ground.none || at(x, y) !== Ground.none) continue;
-      const drop = CLIFF + Math.floor(broad(x / 14, 5) * 16);
+      const drop = CLIFF + Math.floor(broad(x / 14, 5) * 12);
       const wood = at(x, y - 1) === Ground.bridge;
       for (let k = 0; k < (wood ? 7 : drop) && at(x, y + k) === Ground.none && y + k < h; k++) {
         const strata = fine(x / 6, (y + k) / 3 + x / 60);
         const v = Math.max(0, 0.95 - k / drop) * 0.75 + strata * 0.3;
         const crack = Math.abs(((x + Math.floor(fine(x / 30, k / 8) * 8)) % 19) - 9) < 0.6 && k > 4;
-        p.set(x, y + k, wood ? look.bridge[k < 2 ? 0 : 1]! : crack ? look.cliff[0]! : shade(look.cliff, v, x, y + k));
+        const ledge = (k + Math.floor(broad(x / 22, 9) * 9)) % 15;
+        let c = wood ? look.bridge[k < 2 ? 0 : 1]! : crack ? look.cliff[0]! : shade(look.cliff, v, x, y + k);
+        if (!wood && k > 5 && ledge === 0) c = mix(c, look.cliff[3]!, 0.6);
+        if (!wood && k > 5 && ledge === 1) c = mix(c, look.cliff[0]!, 0.6);
+        // Things that hang over the side: roots, ivy, or molten drips.
+        const hang = broad(x / 5 + 40, 3) > 0.62 ? 6 + fine(x / 2, 8) * 22 : 0;
+        if (!wood && k < hang && at(x, y - 1) !== Ground.mosaic) c = (x + k) % 3 === 0 ? look.tuft[0] : (x + k) % 3 === 1 ? look.grass[2]! : look.tuft[1];
+        p.set(x, y + k, c);
       }
       if (!wood) p.set(x, y - 1, look.rim).set(x, y - 2, mix(look.rim, look.grass[3]!, 0.5));
     }
@@ -143,50 +174,21 @@ export function paintGround(realm: RealmDef): Pixels {
   for (let y = 2; y < h - 2; y++) {
     for (let x = 2; x < w - 2; x++) {
       const k = at(x, y);
-      if (k !== Ground.grass) continue;
       const n = roll();
+      if (k !== Ground.grass) {
+        if (k === Ground.none || k === Ground.bridge) continue;
+        // Loose stones, moss in the cracks, fallen petals, a glow from below.
+        if (n < 0.0016) p.set(x, y, look.cliff[2]!).set(x + 1, y, look.cliff[3]!).set(x, y + 1, look.cliff[0]!).set(x + 1, y + 1, look.cliff[1]!);
+        else if (n < 0.0036 && broad(x / 24 + 3, y / 24) > 0.52) p.set(x, y, look.tuft[0]).set(x + 1, y, look.grass[2]!).set(x, y + 1, look.tuft[1]);
+        else if (n < 0.0046 && realm.id !== 'ruins' && realm.id !== 'below') p.set(x, y, look.flowers[Math.floor(roll() * look.flowers.length)]!).set(x + 1, y, look.flowers[0]!);
+        continue;
+      }
       if (n < 0.018) p.set(x, y, look.tuft[0]).set(x, y - 1, look.tuft[0]).set(x + 1, y, look.tuft[1]).set(x - 1, y - 1, look.tuft[0]);
       else if (n < 0.0212 && broad(x / 30 + 9, y / 30) > 0.45) {
         const c = look.flowers[Math.floor(roll() * look.flowers.length)]!;
         p.set(x, y - 1, c).set(x - 1, y, c).set(x + 1, y, c).set(x, y + 1, c).set(x, y, '#fff3c4');
       }
       if (at(x, y + 1) !== Ground.grass && at(x, y + 1) !== Ground.none && n > 0.45) p.set(x, y + 1, look.grass[1]!).set(x, y + 2, look.tuft[1]);
-    }
-  }
-  return p;
-}
-
-/** The view down: sea, lava or cloud. Two of these slide over each other to make it move. */
-export function paintDeep(id: RealmId): Pixels {
-  const size = 256;
-  const p = new Pixels(size, size);
-  const ramp = { ruins: ['#1b5674', '#1f607c', '#256c88', '#2f7c94', '#57a7ac'], below: ['#170a22', '#1e0d29', '#2a1031', '#7a2430', '#f07a34'], above: ['#8d8ad6', '#9e97de', '#b3a7e6', '#cbbcee', '#e6d8f6'] }[id];
-  // Sines of whole turns, so it tiles.
-  const T = (Math.PI * 2) / size;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const s = Math.sin(x * T * 2 + Math.sin(y * T * 3) * 1.6) + Math.sin(y * T * 4 + Math.cos(x * T * 3) * 2) + Math.sin((x + y) * T * 3 + Math.sin(x * T * 5)) * 0.7;
-      let v = (s + 2.7) / 5.4;
-      if (id === 'ruins') v = Math.abs(v - 0.5) < 0.009 ? 1 : 0.1 + v * 0.66;
-      if (id === 'below') v = Math.abs(v - 0.6) < 0.018 ? 0.99 : Math.abs(v - 0.6) < 0.045 ? 0.7 : v * 0.55;
-      if (id === 'above') v = v * v * 1.05;
-      p.set(x, y, ramp[Math.max(0, Math.min(4, Math.floor(v * 5)))]!);
-    }
-  }
-  return p;
-}
-
-/** Same waves, see-through, for the layer that slides on top. */
-export function paintFoam(id: RealmId): Pixels {
-  const size = 128;
-  const p = new Pixels(size, size);
-  const [r, g, b] = rgba({ ruins: '#bdf0df', below: '#ffcf6a', above: '#ffffff' }[id]);
-  const T = (Math.PI * 2) / size;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const s = Math.sin(x * T * 3 + Math.cos(y * T * 2) * 2.2) + Math.sin(y * T * 5 + Math.sin(x * T * 3) * 1.4);
-      const alpha = id === 'above' ? Math.max(0, s - 0.6) * 80 : id === 'below' ? (s > 1.72 ? 72 : 0) : s > 1.35 && y % 6 < 1 ? 110 : 0;
-      if (alpha > 0) p.data.set([r, g, b, Math.min(200, Math.round(alpha / 24) * 24)], (y * size + x) * 4);
     }
   }
   return p;

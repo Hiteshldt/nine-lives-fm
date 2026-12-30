@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ORDER, realmOf } from '../src/content/realms.ts';
-import { zone } from '../src/sim/combat.ts';
+import { shoot, zone } from '../src/sim/combat.ts';
 import { dist } from '../src/sim/geometry.ts';
 import { newSave } from '../src/sim/hero.ts';
-import { DT, FOES, HERO, WEAPONS } from '../src/sim/tuning.ts';
+import { addSolid } from '../src/sim/terrain.ts';
+import { DT, FOES, HERO, TRAPS, WEAPONS } from '../src/sim/tuning.ts';
 import { NO_INPUT, type FoeKind, type InputFrame, type WeaponId } from '../src/sim/types.ts';
 import { createWorld, offerGifts, step, takeGift, type World } from '../src/sim/world.ts';
 
@@ -106,6 +107,71 @@ describe('not getting hit', () => {
       }
     }
   });
+});
+
+describe('the floor', () => {
+  it.each(Object.keys(TRAPS) as (keyof typeof TRAPS)[])('gives fair warning before %s, then hurts everybody', (kind) => {
+    const w = ring('statue', 0.6);
+    w.foes[0]!.mode = 'recover';
+    w.foes[0]!.t = 99;
+    w.foes[0]!.awake = true;
+    w.realm = { ...w.realm, traps: [{ kind, at: { x: 34.3, y: 35 }, every: 50, phase: 49.9 }] };
+    let [warned, hurt] = [-1, -1];
+    for (let t = 0; t < 3; t += DT) {
+      step(w, NO_INPUT);
+      if (warned < 0 && w.events.some((e) => e.type === 'warn')) warned = t;
+      if (hurt < 0 && w.events.some((e) => e.type === 'hurtHero')) hurt = t;
+    }
+    expect(hurt - warned).toBeGreaterThan(TRAPS[kind].warn * 0.9);
+    expect(w.foes[0]!.hp).toBeLessThan(w.foes[0]!.maxHp);
+  });
+
+  it('is kinder to a cat in an oven mitt', () => {
+    const burn = (mitt: boolean): number => {
+      const w = ring();
+      if (mitt) w.hero.relics.push('mitt');
+      zone(w, { look: 'geyser', at: w.hero.at, r: 2, warn: 0.01, damage: 40, both: true, by: 'a test' });
+      run(w, 0.3);
+      return w.hero.maxHp - w.hero.hp;
+    };
+    expect(burn(true)).toBeLessThan(burn(false) * 0.5);
+  });
+
+  it('hides three golden sardines in every realm, and counts the ones you find', () => {
+    for (const id of ORDER) {
+      const w = createWorld(realmOf(id), { seed: 3 });
+      w.foes = [];
+      expect(w.treats).toHaveLength(3);
+      Object.assign(w.hero.at, w.treats[0]!);
+      step(w, NO_INPUT);
+      expect(w.treats).toHaveLength(2);
+      expect(w.hero.treats).toBe(1);
+    }
+  });
+});
+
+describe('the frying pan', () => {
+  it('bats a shot back where it came from', () => {
+    const w = ring('statue', 5, 'pan');
+    w.foes[0]!.mode = 'recover';
+    w.foes[0]!.t = 99;
+    shoot(w, { look: 'fire', at: { x: 35.4, y: 35 }, angle: Math.PI, speed: 2, damage: 10, by: 'a test' });
+    press(w, { attack: true, aim: 0 }, 1);
+    expect(w.hero.hp).toBe(w.hero.maxHp);
+    expect(w.foes[0]!.hp).toBeLessThan(w.foes[0]!.maxHp);
+  });
+});
+
+describe('her stare', () => {
+  const stare = (pillar: boolean): number => {
+    const w = ring();
+    if (pillar) addSolid(w.terrain, { x: 36, y: 35 }, 0.5);
+    zone(w, { look: 'gaze', shape: 'line', at: { x: 40, y: 35 }, angle: Math.PI, r: 15, width: 1.1, warn: 0.1, live: 0.3, damage: 25, by: 'Maureen' });
+    run(w, 0.6);
+    return w.hero.maxHp - w.hero.hp;
+  };
+  it('finds a cat in the open', () => expect(stare(false)).toBeGreaterThan(0));
+  it('does not find one behind a pillar', () => expect(stare(true)).toBe(0));
 });
 
 describe('being a cat', () => {

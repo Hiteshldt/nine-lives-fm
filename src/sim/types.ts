@@ -21,19 +21,29 @@ export interface InputFrame {
 
 export const NO_INPUT: InputFrame = { x: 0, y: 0, aim: null, attack: false, power: false, dash: false, use: false, eat: false, swap: false };
 
-export type RealmId = 'ruins' | 'below' | 'above';
-export type WeaponId = 'opener' | 'herring' | 'yarn' | 'fork';
-export type RelicId = 'sandals' | 'helmet' | 'cape' | 'bell';
-export type FoeKind = 'pot' | 'snake' | 'bones' | 'shade' | 'harpy' | 'cherub' | 'statue';
-export type BossKind = 'terry' | 'gravy' | 'bronton';
+export type RealmId = 'ruins' | 'garden' | 'below' | 'forge' | 'above';
+export type WeaponId = 'opener' | 'herring' | 'yarn' | 'pan' | 'fork';
+export type RelicId = 'sandals' | 'comb' | 'cape' | 'mitt' | 'helmet' | 'bell';
+export type FoeKind = 'pot' | 'snake' | 'bones' | 'shade' | 'harpy' | 'cherub' | 'statue' | 'satyr' | 'hedge' | 'ember' | 'golem';
+export type BossKind = 'terry' | 'maureen' | 'gravy' | 'colin' | 'bronton';
 export type Difficulty = 'house' | 'alley' | 'lion';
 export type BoonId = 'claws' | 'fur' | 'zoomies' | 'grudge' | 'snack' | 'static' | 'arms' | 'finish' | 'feet';
 export type { OmenKind } from '../shared/verse.ts';
 
 export type PropKind =
   | 'column' | 'stump' | 'olive' | 'cypress' | 'rock' | 'brazier' | 'bust' | 'altar' | 'temple'
+  | 'blossom' | 'topiary' | 'fountain' | 'victim' | 'rosebush' | 'lantern' | 'arch'
   | 'spike' | 'skulls' | 'mushroom' | 'crystal' | 'deadtree' | 'coffin'
+  | 'anvil' | 'furnace' | 'lavarock' | 'chains' | 'cog' | 'swords'
   | 'goldcolumn' | 'harp' | 'cloudbush' | 'orb' | 'slipper' | 'bed' | 'lamp';
+
+/** Part of the floor that goes off on a timer. It isn't fussy about who's standing on it. */
+export interface Trap {
+  kind: 'spikes' | 'thorn' | 'geyser' | 'bolt';
+  at: Vec;
+  every: number;
+  phase: number;
+}
 
 export interface RealmDef {
   id: RealmId;
@@ -49,10 +59,15 @@ export interface RealmDef {
   vases: Vec[];
   /** A second wave climbs out once the first one is down. */
   foes: { kind: FoeKind; at: Vec; room: number; elite?: boolean; wave?: 2 }[];
-  chests: { at: Vec; gives: { weapon: WeaponId } | { relic: RelicId } }[];
+  chests: { at: Vec; room: number; gives: { weapon: WeaponId } | { relic: RelicId } }[];
+  traps: Trap[];
+  /** Golden sardines, hidden about the place. */
+  treats: Vec[];
   people: { id: string; at: Vec }[];
   /** A gate opens once everything in its room has been dealt with. */
   gates: { room: number; from: Vec; to: Vec }[];
+  /** The rooms you have to clear, in order. The others are worth a look. */
+  path: number[];
   boss: { kind: BossKind; at: Vec; arena: { x: number; y: number; rx: number; ry: number } };
   exit: Vec;
 }
@@ -78,6 +93,8 @@ export type SimEvent =
   | { type: 'chest'; at: Vec; gives: RealmDef['chests'][number]['gives'] }
   | { type: 'post'; at: Vec }
   | { type: 'pick'; at: Vec; what: 'sardine' }
+  | { type: 'treat'; at: Vec; count: number; of: number }
+  | { type: 'clang'; at: Vec; angle: number }
   | { type: 'eat'; amount: number }
   | { type: 'noFish' }
   | { type: 'level'; level: number }
@@ -88,9 +105,11 @@ export type SimEvent =
   | { type: 'swap'; weapon: WeaponId }
   | { type: 'bossWake'; kind: BossKind }
   | { type: 'bossPhase'; kind: BossKind }
-  | { type: 'bossStun'; kind: BossKind; why: 'wall' | 'argue' | 'yawn' }
+  | { type: 'bossStun'; kind: BossKind; why: BossSlip }
   | { type: 'bossDown'; kind: BossKind; at: Vec }
   | { type: 'leave' };
 
-export type ShotLook = 'soul' | 'arrow' | 'fire' | 'spark' | 'yarn' | 'shard';
-export type ZoneLook = 'slam' | 'bolt' | 'fire' | 'rock' | 'ring' | 'charge';
+/** How each boss makes a fool of itself. */
+export type BossSlip = 'wall' | 'mirror' | 'argue' | 'lens' | 'yawn';
+export type ShotLook = 'soul' | 'arrow' | 'fire' | 'spark' | 'yarn' | 'shard' | 'venom' | 'coal';
+export type ZoneLook = 'slam' | 'bolt' | 'fire' | 'rock' | 'ring' | 'charge' | 'spikes' | 'thorn' | 'geyser' | 'gaze';

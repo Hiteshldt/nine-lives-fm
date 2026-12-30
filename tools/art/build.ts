@@ -3,8 +3,9 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { ORDER, realmOf } from '../../src/content/realms.ts';
 import { catFrames } from './cat.ts';
 import { foeFrames } from './foes.ts';
-import { paintDeep, paintFoam, paintGround } from './ground.ts';
+import { paintGround } from './ground.ts';
 import { peopleFrames } from './people.ts';
+import { pack } from './pack.ts';
 import { Pixels, toPng } from './pixels.ts';
 import { scenerySprites } from './scenery.ts';
 import { cliff, cover, lettering, vista } from './title.ts';
@@ -22,40 +23,14 @@ const save = (name: string, body: Pixels | string, base = OUT): void => {
   console.log(`${name.padEnd(18)} ${(data.length / 1024).toFixed(1)} KB`);
 };
 
-/** Tallest first, left to right, one row at a time. Two clear pixels around each sprite stop neighbours bleeding in. */
-function pack(all: Record<string, Pixels>, width: number): { sheet: Pixels; frames: Record<string, { x: number; y: number; w: number; h: number }> } {
-  const frames: Record<string, { x: number; y: number; w: number; h: number }> = {};
-  let [x, y, row] = [2, 2, 0];
-  for (const [name, art] of Object.entries(all).sort((a, b) => b[1].h - a[1].h || b[1].w - a[1].w || (a[0] < b[0] ? -1 : 1))) {
-    if (x + art.w + 2 > width) {
-      x = 2;
-      y += row + 2;
-      row = 0;
-    }
-    frames[name] = { x, y, w: art.w, h: art.h };
-    x += art.w + 2;
-    row = Math.max(row, art.h);
-  }
-  const sheet = new Pixels(width, y + row + 2);
-  for (const [name, art] of Object.entries(all)) sheet.blit(art, frames[name]!.x, frames[name]!.y);
-  return { sheet, frames };
-}
-
 const foes = foeFrames();
 const people = peopleFrames();
 const scenery = scenerySprites();
 const cat = catFrames();
-const { sheet, frames } = pack({ ...cat, ...foes, ...people, ...scenery }, 1024);
+const { sheet, json, frames } = pack({ ...cat, ...foes, ...people, ...scenery }, 2048, 'atlas.png');
 save('atlas.png', sheet);
-save('atlas.json', JSON.stringify({
-  frames: Object.fromEntries(Object.entries(frames).map(([name, f]) => [name, { frame: f, rotated: false, trimmed: false, spriteSourceSize: { x: 0, y: 0, w: f.w, h: f.h }, sourceSize: { w: f.w, h: f.h } }])),
-  meta: { image: 'atlas.png', size: { w: sheet.w, h: sheet.h }, scale: '1' },
-}));
-for (const id of ORDER) {
-  save(`${id}.png`, paintGround(realmOf(id)));
-  save(`${id}_deep.png`, paintDeep(id));
-  save(`${id}_foam.png`, paintFoam(id));
-}
+save('atlas.json', json);
+for (const id of ORDER) save(`${id}.png`, paintGround(realmOf(id)));
 
 /** Puts frames side by side, for things the web page animates. */
 function strip(all: Pixels[]): Pixels {
@@ -73,8 +48,8 @@ save('tail.png', loop(12, tail));
 save('scarf.png', loop(12, ribbon));
 save('talk_chorus.png', chorus());
 for (const name of ['phyllis', 'sharon', 'doorman']) save(`talk_${name}.png`, people[`${name}_0`]!);
-for (const name of ['terry', 'gravy', 'bronton']) save(`talk_${name}.png`, foes[`${name}_move_0`]!);
-for (const name of ['w_opener', 'w_herring', 'w_yarn', 'w_fork', 'r_sandals', 'r_helmet', 'r_cape', 'r_bell', 'sardine']) save(`${name}.png`, scenery[name]!);
+for (const name of ['terry', 'maureen', 'gravy', 'colin', 'bronton']) save(`talk_${name}.png`, foes[`${name}_move_0`]!);
+for (const name of ['w_opener', 'w_herring', 'w_pan', 'w_yarn', 'w_fork', 'r_sandals', 'r_comb', 'r_cape', 'r_mitt', 'r_helmet', 'r_bell', 'sardine', 'treat', 'heart', 'vase_0']) save(`${name}.png`, scenery[name]!);
 
 save('../icon.png', new Pixels(40, 40).rect(1, 0, 38, 40, '#e8483f').rect(0, 1, 40, 38, '#e8483f').rect(1, 1, 38, 2, '#ff9a78').blit(cat['cat_idle_down_0']!, 2, 5));
 const poster = cover();

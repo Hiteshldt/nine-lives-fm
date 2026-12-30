@@ -21,7 +21,7 @@ export interface Deeds {
 
 export const newDeeds = (realm: RealmId): Deeds => ({
   realm, seconds: 0, felled: {}, deaths: 0, lastKiller: null, hitsTaken: 0, vases: 0, sardines: 0, dashes: 0, specials: 0, napSeconds: 0,
-  swings: { opener: 0, herring: 0, yarn: 0, fork: 0 },
+  swings: { opener: 0, herring: 0, yarn: 0, pan: 0, fork: 0 },
 });
 
 export const totalFelled = (d: Deeds): number => Object.values(d.felled).reduce((a, b) => a + b, 0);

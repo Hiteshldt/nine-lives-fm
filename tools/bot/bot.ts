@@ -31,13 +31,15 @@ export class Bot {
     const { w } = this;
     const { realm } = w;
     if (w.bossDown) return { at: realm.exit, use: true };
-    for (const room of [1, 2, 3, 4]) {
+    for (const room of [1, 2, 3, 4, 5, 6]) {
       const foe = w.foes.filter((f) => f.hp > 0 && f.room === room).sort((a, b) => dist(a.at, w.hero.at) - dist(b.at, w.hero.at))[0];
       if (foe) return { at: foe.at, use: false };
-      const chest = realm.foes.some((f) => f.room === room) ? w.chests.find((c, i) => !c.open && (i === 0 ? room === 2 : room === 4)) : undefined;
+      const chest = w.chests.find((c, i) => !c.open && realm.chests[i]!.room === room);
       if (chest) return { at: chest.at, use: true };
     }
-    const post = realm.posts[1]!;
+    const treat = w.treats[0];
+    if (treat) return { at: treat, use: false };
+    const post = realm.posts.at(-1)!;
     if (w.lastPost !== post) return { at: post, use: true };
     return { at: realm.boss.at, use: false };
   }
@@ -117,7 +119,7 @@ export class Bot {
     const errand = this.errand();
     if (!errand) return input;
     if (errand.use && dist(errand.at, hero.at) < 1.2) return { ...input, use: w.tick % 10 === 0 };
-    return { ...input, ...this.walkTo(errand.at, errand.use ? 1.05 : 1.6) };
+    return { ...input, ...this.walkTo(errand.at, errand.use ? 1.05 : 0.7) };
   }
 }
 

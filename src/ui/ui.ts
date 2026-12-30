@@ -1,75 +1,82 @@
-import { BOON_TEXT, DIFFICULTY_TEXT, RELIC_TEXT, WEAPON_TEXT } from '../content/gear.ts';
-import { BOSS_SCENES, NAMES, REALM_NAMES, type Line, type Speaker } from '../content/story.ts';
-import type { Verse } from '../shared/verse.ts';
+import { BOONS, DIFFICULTY_NAMES, RELIC_NAMES, WEAPON_NAMES } from '../content/gear.ts';
+import { REALM_NAMES, type Beat, type Speaker } from '../content/story.ts';
+import type { OmenKind, Verse } from '../shared/verse.ts';
 import { pocketOf, type Hero } from '../sim/hero.ts';
 import { HERO } from '../sim/tuning.ts';
-import type { BoonId, BossKind, Difficulty, RealmId, RelicId, WeaponId } from '../sim/types.ts';
-import type { Foe, Prompt, World } from '../sim/world.ts';
+import type { BoonId, Difficulty, RealmId, RelicId, Vec, WeaponId } from '../sim/types.ts';
+import type { Foe, World } from '../sim/world.ts';
 import { button, clockText, el, setText } from './dom.ts';
-import { icon } from './icons.ts';
+import { icon, type IconName } from './icons.ts';
 import { TitleScene } from './titleScene.ts';
 
-const VERBS: Record<Prompt['do'], string> = { open: 'open', talk: 'talk', scratch: 'scratch', leave: 'onwards' };
 const DIFFICULTIES: Difficulty[] = ['house', 'alley', 'lion'];
+const OMEN_ICONS: Record<OmenKind, IconName> = { crowd: 'crowd', fog: 'fog', grudges: 'fist', feast: 'fish', sunny: 'book' };
 
 export interface Totals {
   seconds: number;
   felled: number;
   deaths: number;
   vases: number;
+  treats: number;
 }
 
-/** Everything drawn with HTML: bars, speech, menus. It shows what it's told and reports button presses. */
+type Place = (who: Speaker) => Vec;
+
+/** Everything drawn with HTML: bars, bubbles and menus. It shows what it's told and reports button presses. */
 export class Ui {
   onMute: () => void = () => {};
   onPause: () => void = () => {};
   onUse: () => void = () => {};
-  onMurmur: (who: Speaker, letter: number) => void = () => {};
   onTick: () => void = () => {};
+  onSpeak: (who: Speaker, loud: boolean) => void = () => {};
   touch = matchMedia('(pointer: coarse)').matches;
   private readonly root: HTMLElement;
   private readonly layer = el('div', 'layer');
+  private readonly bubbles = el('div', 'bubbles');
   private readonly hp = el('i', 'fill');
   private readonly hpLag = el('i', 'lag');
-  private readonly hpText = el('span', 'bar-text');
+  private readonly hpBar: HTMLElement;
   private readonly rage = el('i', 'fill');
   private readonly rageBar: HTMLElement;
   private readonly xp = el('i', 'fill');
   private readonly level = el('b', 'level');
   private readonly tin = el('div', 'tin');
   private readonly lives = el('div', 'lives');
+  private readonly treats = el('div', 'treats');
   private readonly weapon = el('div', 'weapon');
   private readonly bossBar = el('div', 'boss');
   private readonly bossFill = el('i', 'fill');
-  private readonly bossName = el('p', 'boss-name');
   private readonly caption = el('p', 'caption');
   private readonly banner = el('div', 'banner');
+  private readonly hints = el('div', 'hints');
   private readonly prompt: HTMLButtonElement;
   private readonly muteButton: HTMLButtonElement;
   private readonly title = new TitleScene();
   private captionTimer = 0;
   private bannerTimer = 0;
-  private typing = 0;
+  private live: { node: HTMLElement; at: () => Vec; until: number }[] = [];
   private advance: (() => void) | null = null;
 
   constructor(root: HTMLElement, touchPad: HTMLElement) {
     this.root = root;
-    this.rageBar = el('div', 'bar rage', this.rage);
+    this.hpBar = el('div', 'bar hp', this.hpLag, this.hp);
+    this.hpBar.setAttribute('role', 'meter');
+    this.rageBar = el('div', 'bar rage', this.rage, el('kbd', '', 'K'));
     this.muteButton = button('tool', '', () => this.onMute());
     const pause = button('tool', '', () => this.onPause());
     pause.append(icon('pause'));
     pause.setAttribute('aria-label', 'Pause');
     this.prompt = button('prompt', '', () => this.onUse());
     this.caption.setAttribute('aria-live', 'polite');
-    this.bossBar.append(this.bossName, el('div', 'bar', this.bossFill));
+    this.bubbles.setAttribute('aria-live', 'polite');
+    this.bossBar.append(el('div', 'bar', this.bossFill));
     root.append(
       el('div', 'hud',
-        el('div', 'vitals', el('div', 'bar hp', this.hpLag, this.hp, this.hpText), this.rageBar, el('div', 'under', this.level, el('div', 'bar xp', this.xp)), el('div', 'pockets', this.tin, this.lives)),
-        this.bossBar,
-        this.weapon,
+        el('div', 'vitals', el('div', 'badge', this.level, el('div', 'bar xp', this.xp)), el('div', 'bars', this.hpBar, this.rageBar, el('div', 'pockets', this.tin, this.lives, this.treats))),
+        this.bossBar, this.weapon,
       ),
       el('div', 'tools', this.muteButton, pause),
-      this.prompt, this.caption, this.banner, touchPad, this.layer,
+      this.prompt, this.hints, this.caption, this.banner, touchPad, el('i', 'letterbox'), this.bubbles, this.layer,
     );
     this.follow(this.touch);
     // A laptop with a touchscreen can be used either way, so follow whichever was used last.
@@ -87,20 +94,21 @@ export class Ui {
     this.muteButton.setAttribute('aria-label', muted ? 'Turn sound on' : 'Mute');
   }
 
-  private open(screen: string, content: HTMLElement, focus?: HTMLElement): void {
+  private open(screen: string, content: HTMLElement | null, focus?: HTMLElement): void {
     this.close();
     this.root.dataset['screen'] = screen;
-    this.layer.replaceChildren(content);
+    this.layer.replaceChildren(...(content ? [content] : []));
     this.banner.classList.remove('shown');
     this.caption.classList.remove('shown');
     if (!this.touch) focus?.focus({ preventScroll: true });
   }
 
   private close(): void {
-    clearInterval(this.typing);
     this.advance = null;
     this.title.stop();
     this.layer.replaceChildren();
+    this.bubbles.replaceChildren();
+    this.live = [];
     this.prompt.hidden = true;
   }
 
@@ -116,46 +124,110 @@ export class Ui {
     return true;
   }
 
+  // ---- bubbles
+
+  /** Keeps every bubble over the head it belongs to. Called once a frame. */
+  frame(): void {
+    const now = performance.now();
+    this.live = this.live.filter((b) => {
+      if (now > b.until) { b.node.remove(); return false; }
+      const { x, y } = b.at();
+      const { offsetWidth, offsetHeight } = b.node.firstElementChild as HTMLElement;
+      const [half, bars] = [offsetWidth / 2 + 8, this.root.dataset['screen'] === 'scene' ? innerHeight * 0.09 : 0];
+      b.node.style.transform = `translate(${Math.round(Math.min(innerWidth - half, Math.max(half, x)))}px, ${Math.round(Math.max(offsetHeight + 26 + bars, y))}px)`;
+      return true;
+    });
+  }
+
+  bubble(text: string, at: () => Vec, seconds: number, loud = false): void {
+    const node = el('div', `bubble${loud ? ' loud' : ''}`, el('span', '', text));
+    this.bubbles.append(node);
+    this.live.push({ node, at, until: performance.now() + seconds * 1000 });
+    this.frame();
+  }
+
+  /** A comic strip: one bubble at a time, by itself or as fast as you press. */
+  strip(beats: Beat[], place: Place, done: () => void): void {
+    this.open('scene', null);
+    this.layer.replaceChildren(el('div', 'tap'));
+    let i = -1;
+    let timer = 0;
+    const go = (): void => {
+      clearTimeout(timer);
+      i += 1;
+      const beat = beats[i];
+      if (!beat) {
+        this.advance = null;
+        done();
+        return;
+      }
+      const [who, text, loud] = beat;
+      const seconds = 1.1 + text.length * 0.045;
+      // Heads can talk over each other. Everybody else waits.
+      if (!who.startsWith('head')) { this.bubbles.replaceChildren(); this.live = []; }
+      this.bubble(text, () => place(who), seconds + 0.6, loud === 'loud');
+      this.onSpeak(who, loud === 'loud');
+      timer = window.setTimeout(go, seconds * 1000);
+    };
+    this.advance = go;
+    this.layer.firstElementChild!.addEventListener('pointerdown', () => this.next());
+    go();
+  }
+
+  /** For scenes the stage acts out by itself. Any key moves on. */
+  watch(onSkip: () => void): void {
+    this.open('scene', el('div', 'tap'));
+    this.advance = onSkip;
+    this.layer.firstElementChild!.addEventListener('pointerdown', () => this.next());
+  }
+
   // ---- while playing
 
-  update(w: World, promptAt: { x: number; y: number } | null, boss: Foe | null): void {
+  update(w: World, promptAt: Vec | null, boss: Foe | null): void {
     const { hero } = w;
     this.hp.style.width = `${(100 * hero.hp) / hero.maxHp}%`;
     this.hpLag.style.width = this.hp.style.width;
-    setText(this.hpText, `${Math.max(0, Math.ceil(hero.hp))}`);
+    this.hpBar.style.width = `${Math.min(112, 72 + hero.maxHp * 0.2)}%`;
+    this.hpBar.setAttribute('aria-valuenow', String(Math.max(0, Math.ceil(hero.hp))));
     this.rage.style.width = `${(100 * hero.fury) / HERO.fury.max}%`;
     this.rageBar.classList.toggle('ready', hero.fury >= HERO.fury.cost);
     this.xp.style.width = `${(100 * hero.xp) / HERO.xpFor(hero.level)}%`;
-    setText(this.level, `Level ${hero.level}`);
+    setText(this.level, String(hero.level));
     this.root.classList.toggle('low', hero.hp > 0 && hero.hp < hero.maxHp * 0.3);
-    this.pockets(hero);
-
+    this.pockets(hero, w);
     this.bossBar.hidden = !boss;
     if (boss) {
       this.bossFill.style.width = `${Math.max(0, (100 * boss.hp) / boss.maxHp)}%`;
       this.bossBar.classList.toggle('stunned', boss.mode === 'stun');
-      setText(this.bossName, BOSS_SCENES[boss.kind as BossKind].title);
+      if (this.bossBar.dataset['who'] !== boss.kind) {
+        this.bossBar.dataset['who'] = boss.kind;
+        this.bossBar.replaceChildren(this.picture(`talk_${boss.kind}`), el('div', 'bar', this.bossFill));
+      }
     }
-    const { prompt } = w;
-    this.prompt.hidden = !prompt || !promptAt;
-    if (!prompt || !promptAt) return;
-    const text = `${this.touch ? '' : 'E '}${VERBS[prompt.do]}`;
-    if (this.prompt.dataset['text'] !== text) {
-      this.prompt.dataset['text'] = text;
-      this.prompt.replaceChildren(...(this.touch ? [VERBS[prompt.do]] : [el('kbd', '', 'E'), VERBS[prompt.do]]));
+    this.prompt.hidden = !w.prompt || !promptAt;
+    if (!w.prompt || !promptAt) return;
+    const key = `${this.touch}${w.prompt.do}`;
+    if (this.prompt.dataset['key'] !== key) {
+      this.prompt.dataset['key'] = key;
+      this.prompt.setAttribute('aria-label', { open: 'Open', talk: 'Talk', scratch: 'Scratch', leave: 'Onwards' }[w.prompt.do]);
+      this.prompt.replaceChildren(this.touch ? icon('claw') : el('kbd', '', 'E'));
     }
     this.prompt.style.transform = `translate(${Math.round(promptAt.x)}px, ${Math.round(promptAt.y)}px) translate(-50%, -100%)`;
   }
 
-  private pockets(hero: Hero): void {
-    const key = `${hero.sardines}/${pocketOf(hero)}/${hero.lives}/${hero.weapon}/${hero.weapons.length}`;
+  private pockets(hero: Hero, w: World): void {
+    const key = `${hero.sardines}/${pocketOf(hero)}/${hero.lives}/${hero.weapon}/${hero.weapons.length}/${w.treats.length}`;
     if (this.tin.dataset['key'] === key) return;
     this.tin.dataset['key'] = key;
-    this.tin.replaceChildren(...Array.from({ length: pocketOf(hero) }, (_, i) => { const fish = this.picture('sardine'); fish.classList.toggle('gone', i >= hero.sardines); return fish; }), el('kbd', '', 'F'));
+    const row = (name: string, n: number, of: number): HTMLElement[] => Array.from({ length: of }, (_, i) => { const image = this.picture(name); image.classList.toggle('gone', i >= n); return image; });
+    this.tin.replaceChildren(...row('sardine', hero.sardines, pocketOf(hero)), el('kbd', '', 'F'));
     this.tin.setAttribute('aria-label', `${hero.sardines} sardines`);
-    this.lives.replaceChildren(icon('paw'), `x${hero.lives}`);
+    this.lives.replaceChildren(icon('paw'), String(hero.lives));
     this.lives.setAttribute('aria-label', `${hero.lives} lives`);
-    this.weapon.replaceChildren(this.picture(`w_${hero.weapon}`), el('span', '', WEAPON_TEXT[hero.weapon].name), hero.weapons.length > 1 ? el('kbd', '', 'Q') : '');
+    const all = w.realm.treats.length;
+    this.treats.replaceChildren(...row('treat', all - w.treats.length, all));
+    this.treats.setAttribute('aria-label', `${all - w.treats.length} of ${all} golden sardines`);
+    this.weapon.replaceChildren(...hero.weapons.map((id) => { const image = this.picture(`w_${id}`); image.classList.toggle('held', id === hero.weapon); image.alt = WEAPON_NAMES[id]; return image; }), hero.weapons.length > 1 ? el('kbd', '', 'Q') : '');
   }
 
   private picture(name: string): HTMLImageElement {
@@ -165,116 +237,66 @@ export class Ui {
     return image;
   }
 
-  /** A line from the Chorus while you're busy. */
-  remark(text: string, seconds = 4.2): void {
+  /** What to press, in keys rather than words. Goes away once you've got the idea. */
+  hint(on: boolean): void {
+    if (on) {
+      const key = (label: string, name: IconName): HTMLElement => el('div', 'hint', el('kbd', '', label), icon(name));
+      this.hints.replaceChildren(el('div', 'hint cross', el('kbd', '', 'W'), el('kbd', '', 'A'), el('kbd', '', 'S'), el('kbd', '', 'D')), key('J', 'claw'), key('Space', 'dash'));
+      this.hints.setAttribute('aria-label', 'WASD to walk, J to attack, Space to dodge');
+    }
+    this.hints.classList.toggle('shown', on && !this.touch);
+  }
+
+  /** A word from the Chorus. */
+  remark(text: string, seconds = 2.6): void {
     clearTimeout(this.captionTimer);
-    this.caption.replaceChildren(el('b', '', 'Chorus'), ` ${text}`);
+    this.caption.replaceChildren(this.picture('talk_chorus'), text);
     this.caption.classList.add('shown');
     this.captionTimer = window.setTimeout(() => this.caption.classList.remove('shown'), seconds * 1000);
   }
 
   private announce(className: string, seconds: number, ...content: HTMLElement[]): void {
     clearTimeout(this.bannerTimer);
-    this.banner.className = `banner shown ${className}`;
+    this.banner.className = `banner ${className}`;
     this.banner.replaceChildren(...content);
+    void this.banner.offsetWidth;
+    this.banner.classList.add('shown');
     this.bannerTimer = window.setTimeout(() => this.banner.classList.remove('shown'), seconds * 1000);
   }
 
   found(gives: { weapon: WeaponId } | { relic: RelicId }): void {
-    const text = 'weapon' in gives ? WEAPON_TEXT[gives.weapon] : RELIC_TEXT[gives.relic];
-    this.announce('find', 5, this.picture('weapon' in gives ? `w_${gives.weapon}` : `r_${gives.relic}`), el('h2', '', text.name), el('p', '', text.line));
+    const [pic, name] = 'weapon' in gives ? [`w_${gives.weapon}`, WEAPON_NAMES[gives.weapon]] : [`r_${gives.relic}`, RELIC_NAMES[gives.relic]];
+    this.announce('find', 2.8, this.picture(pic), el('h2', '', name));
   }
 
   arrive(id: RealmId): void {
-    this.announce('realm', 3.6, el('h2', '', REALM_NAMES[id].name), el('p', '', REALM_NAMES[id].line));
+    this.announce('realm', 2.8, el('h2', '', REALM_NAMES[id]));
   }
 
-  bossCard(kind: BossKind): void {
-    const [name, rest] = [NAMES[kind].split(',')[0]!, BOSS_SCENES[kind].title];
-    this.announce('foe', 2.6, el('h2', '', name), el('p', '', rest));
-  }
-
-  // ---- talking
-
-  /** Plays a conversation. The world waits. */
-  scene(lines: Line[], done: () => void): void {
-    let at = -1;
-    const plate = el('b', 'plate');
-    const words = el('p', 'words');
-    const spoken = el('p', 'unseen');
-    spoken.setAttribute('aria-live', 'polite');
-    words.setAttribute('aria-hidden', 'true');
-    const figure = el('div', 'figure');
-    const more = el('span', 'more', this.touch ? 'tap' : 'Space');
-    const box = el('div', 'speech', plate, words, spoken, more);
-    const skip = button('plain skip', 'Skip', () => finish());
-    const whole = el('div', 'scene', figure, box, skip);
-    this.open('scene', whole);
-
-    const finish = (): void => {
-      clearInterval(this.typing);
-      this.advance = null;
-      done();
-    };
-    let full = '';
-    let shown = 0;
-    const go = (): void => {
-      if (shown < full.length) {
-        shown = full.length;
-        words.textContent = full;
-        return;
-      }
-      at += 1;
-      const line = lines[at];
-      if (!line) {
-        finish();
-        return;
-      }
-      const [who, text, alias] = line;
-      full = text;
-      shown = 0;
-      plate.textContent = alias ?? NAMES[who];
-      spoken.textContent = `${plate.textContent}: ${text}`;
-      whole.dataset['who'] = who;
-      if (figure.dataset['who'] !== who) {
-        figure.dataset['who'] = who;
-        figure.replaceChildren(who === 'tuna' ? el('div', 'tuna-face') : this.picture(`talk_${who}`));
-      }
-      clearInterval(this.typing);
-      this.typing = window.setInterval(() => {
-        if (shown >= full.length) return;
-        shown += 1;
-        words.textContent = full.slice(0, shown);
-        if (shown === 1 || full[shown - 1] === ' ') this.onMurmur(who, full.charCodeAt(shown) || 0);
-      }, 24);
-    };
-    this.advance = go;
-    whole.addEventListener('pointerdown', (e) => { if (!(e.target instanceof HTMLButtonElement)) go(); });
-    go();
+  bossCard(name: string): void {
+    this.announce('foe', 2, el('h2', '', name));
   }
 
   // ---- menus
 
-  showTitle(o: { difficulty: Difficulty; canContinue: string | null; onStart: (d: Difficulty) => void; onContinue: () => void }): void {
+  showTitle(o: { difficulty: Difficulty; canContinue: number | null; onStart: (d: Difficulty) => void; onContinue: () => void }): void {
     let chosen = o.difficulty;
-    const note = el('p', 'note', DIFFICULTY_TEXT[chosen].line);
-    const picks = DIFFICULTIES.map((d) => {
-      const b = button('pick', DIFFICULTY_TEXT[d].name, () => choose(d));
+    const picks = DIFFICULTIES.map((d, i) => {
+      const b = button('pick', '', () => choose(d));
+      b.append(el('span', 'claws', ...Array.from({ length: i + 1 }, () => icon('claw'))), DIFFICULTY_NAMES[d]);
       b.setAttribute('role', 'radio');
       return b;
     });
     const choose = (d: Difficulty): void => {
       chosen = d;
-      note.textContent = DIFFICULTY_TEXT[d].line;
       picks.forEach((b, i) => { b.classList.toggle('on', DIFFICULTIES[i] === d); b.setAttribute('aria-checked', String(DIFFICULTIES[i] === d)); });
       this.onTick();
     };
     const group = el('div', 'picks', ...picks);
     group.setAttribute('role', 'radiogroup');
     group.setAttribute('aria-label', 'Difficulty');
-    const start = button('big', 'Begin the epic', () => o.onStart(chosen));
-    const keys = this.touch ? 'Left thumb walks. Right thumb claws, dodges and rages.' : 'WASD walk, J or click attack, Space dodge, K rage, F eat, Q swap, E talk';
-    const menu = el('main', 'menu', el('h1', 'unseen', 'Wrath of Tuna: an epic about a nap'), el('p', 'tagline', 'The gods stole his sunbeam. He would like it back.'), group, note, el('div', 'actions', start, o.canContinue && button('plain', o.canContinue, o.onContinue)), el('p', 'keys', keys));
+    const start = button('big', 'Play', () => o.onStart(chosen));
+    const menu = el('main', 'menu', el('h1', 'unseen', 'Wrath of Tuna: an epic about a nap'), group, el('div', 'actions', start, o.canContinue !== null && button('big quiet', 'Continue', o.onContinue)));
     this.open('title', el('div', 'title', this.title.canvas, menu), start);
     choose(chosen);
     this.title.start();
@@ -282,45 +304,49 @@ export class Ui {
 
   showPause(w: World, onResume: () => void, onQuit: () => void): void {
     const { hero } = w;
-    const go = button('big', 'Carry on', onResume);
-    const thing = (pic: string, name: string, line: string): HTMLElement => el('li', '', this.picture(pic), el('div', '', el('b', '', name), el('p', '', line)));
-    const boons = (Object.entries(hero.boons) as [BoonId, number][]).filter(([, n]) => n > 0).map(([b, n]) => `${BOON_TEXT[b].name}${n > 1 ? ` x${n}` : ''}`);
-    this.open('pause', el('div', 'sheet wide', el('h2', '', 'Paused'), el('p', 'dim', 'The cat is washing. It may be some time.'),
-      el('ul', 'gear', ...hero.weapons.map((id) => thing(`w_${id}`, WEAPON_TEXT[id].name, `${WEAPON_TEXT[id].line} Rage: ${WEAPON_TEXT[id].rage}.`)), ...hero.relics.map((id) => thing(`r_${id}`, RELIC_TEXT[id].name, RELIC_TEXT[id].line))),
-      boons.length > 0 && el('p', 'dim', `Learned: ${boons.join(', ')}.`),
-      el('div', 'actions', go, button('plain', 'Give up and go home', onQuit)),
+    const go = button('big', 'Resume', onResume);
+    const thing = (pic: string, name: string): HTMLElement => el('li', '', this.picture(pic), name);
+    const boons = (Object.entries(hero.boons) as [BoonId, number][]).filter(([, n]) => n > 0).map(([b, n]) => { const li = el('li', '', icon(BOONS[b].icon), n > 1 ? `x${n}` : ''); li.style.color = BOONS[b].color; li.title = `${BOONS[b].name}: ${BOONS[b].does}`; return li; });
+    const keys: [string, IconName][] = [['J', 'claw'], ['Space', 'dash'], ['K', 'rage'], ['F', 'fish'], ['Q', 'swap']];
+    this.open('pause', el('div', 'sheet wide',
+      el('ul', 'gear', ...hero.weapons.map((id) => thing(`w_${id}`, WEAPON_NAMES[id])), ...hero.relics.map((id) => thing(`r_${id}`, RELIC_NAMES[id]))),
+      boons.length > 0 && el('ul', 'learned', ...boons),
+      !this.touch && el('div', 'keys', ...keys.map(([k, name]) => el('span', '', el('kbd', '', k), icon(name)))),
+      el('div', 'actions', go, button('plain', 'Quit', onQuit)),
     ), go);
   }
 
-  showGifts(level: number, gifts: BoonId[], owned: Record<BoonId, number>, onPick: (b: BoonId) => void): void {
-    const rows = gifts.map((b, i) => {
+  showGifts(gifts: BoonId[], owned: Record<BoonId, number>, onPick: (b: BoonId) => void): void {
+    const cards = gifts.map((b, i) => {
+      const { name, does, icon: picture, color } = BOONS[b];
       const node = button('gift', '', () => onPick(b));
-      node.append(el('kbd', '', String(i + 1)), el('div', '', el('b', '', `${BOON_TEXT[b].name}${owned[b] ? ` (${owned[b] + 1})` : ''}`), el('p', '', BOON_TEXT[b].line)));
+      node.style.setProperty('--glow', color);
+      node.append(icon(picture), el('b', '', name), el('p', '', does), el('div', 'pips', ...Array.from({ length: 4 }, (_, k) => el('i', k < owned[b] ? 'had' : k === owned[b] ? 'new' : ''))), this.touch ? '' : el('kbd', '', String(i + 1)));
       return node;
     });
-    const sheet = el('div', 'sheet gifts', el('h2', '', `Level ${level}`), el('p', 'dim', 'The Muse offers a gift. He may sniff all three, but he only gets one.'), ...rows);
-    this.open('gifts', sheet, rows[0]);
-    sheet.addEventListener('keydown', (e) => { const row = rows[Number(e.key) - 1]; if (row) row.click(); });
+    const row = el('div', 'gifts', ...cards);
+    this.open('gifts', row, cards[0]);
+    row.addEventListener('keydown', (e) => { const card = cards[Number(e.key) - 1]; if (card) card.click(); });
   }
 
-  showVerse(v: Verse, totals: Totals, next: string, onNext: () => void): void {
-    const go = button('big', next, onNext);
-    this.open('verse', el('div', 'verse', this.picture('talk_chorus'), el('h2', '', v.title), el('p', 'lines', v.verse), this.facts(totals), el('div', 'omens', el('h3', '', 'What comes next'), ...v.omens.map((o) => el('p', '', o.line))), go), go);
+  showVerse(v: Verse, totals: Totals, treats: number, onNext: () => void): void {
+    const go = button('big', 'Onwards', onNext);
+    const omens = v.omens.map((o) => el('div', 'omen', icon(OMEN_ICONS[o.kind]), o.line));
+    this.open('verse', el('div', 'verse', this.picture('talk_chorus'), el('h2', '', v.title), el('p', 'lines', v.verse), this.facts(totals, treats), el('div', 'omens', ...omens), go), go);
   }
 
-  private facts(t: Totals): HTMLElement {
-    const fact = (label: string, value: string): HTMLElement => el('div', '', el('dt', '', label), el('dd', '', value));
-    return el('dl', 'facts', fact('Time', clockText(t.seconds)), fact('Felled', String(t.felled)), fact('Lives lost', String(t.deaths)), fact('Vases', String(t.vases)));
+  private facts(t: Totals, treats: number): HTMLElement {
+    const fact = (picture: Node, label: string, value: string): HTMLElement => { const node = el('div', '', picture, value); node.setAttribute('aria-label', `${label}: ${value}`); return node; };
+    return el('div', 'facts', fact(icon('clock'), 'Time', clockText(t.seconds)), fact(icon('skull'), 'Felled', String(t.felled)), fact(icon('paw'), 'Lives lost', String(t.deaths)), fact(this.picture('vase_0'), 'Vases', String(t.vases)), fact(this.picture('treat'), 'Golden sardines', `${t.treats}/${treats}`));
   }
 
-  showOver(by: string, onRetry: () => void, onQuit: () => void): void {
-    const go = button('big', 'Again, with nine new ones', onRetry);
-    this.open('over', el('div', 'sheet', el('h2', '', 'That was all nine'), el('p', '', `The last one went to ${by}. The Chorus has put down its instruments.`), el('p', 'dim', 'He keeps everything he had when he walked into this realm.'), el('div', 'actions', go, button('plain', 'Go home', onQuit))), go);
+  showOver(onRetry: () => void, onQuit: () => void): void {
+    const go = button('big', 'Again', onRetry);
+    this.open('over', el('div', 'verse', el('div', 'tuna-face asleep'), el('div', 'nine', ...Array.from({ length: 9 }, () => icon('paw'))), el('div', 'actions', go, button('plain', 'Quit', onQuit))), go);
   }
 
-  showEnding(v: Verse, totals: Totals, difficulty: Difficulty, onHome: () => void): void {
-    const go = button('big', 'Home, to the sunbeam', onHome);
-    const harder = difficulty === 'lion' ? 'There is no harder setting. There is only the sofa.' : `Next time, try ${DIFFICULTY_TEXT[difficulty === 'house' ? 'alley' : 'lion'].name}.`;
-    this.open('ending', el('div', 'verse', el('div', 'tuna-face asleep'), el('h2', '', 'The end, for now. He is asleep.'), el('p', 'lines', v.verse), this.facts(totals), el('p', 'dim', harder), go), go);
+  showEnding(v: Verse, totals: Totals, treats: number, onHome: () => void): void {
+    const go = button('big', 'Again', onHome);
+    this.open('ending', el('div', 'verse', el('div', 'tuna-face asleep'), el('h2', '', 'The end.'), el('p', 'lines', v.verse), this.facts(totals, treats), go), go);
   }
 }

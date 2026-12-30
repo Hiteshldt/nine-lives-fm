@@ -26,8 +26,8 @@ describe('a scripted player who fights, dodges and explores', () => {
       const end = story('house', 0.35, seed)!;
       expect(end).not.toBeNull();
       expect(end.deaths).toBeLessThan(4);
-      expect(end.hero.weapons).toEqual(['opener', 'herring', 'yarn', 'fork']);
-      expect(end.hero.relics.sort()).toEqual(['bell', 'cape', 'helmet', 'sandals']);
+      expect(end.hero.weapons).toEqual(['opener', 'herring', 'pan', 'yarn', 'fork']);
+      expect(end.hero.relics.sort()).toEqual(['bell', 'cape', 'comb', 'helmet', 'mitt', 'sandals']);
     }
   });
 

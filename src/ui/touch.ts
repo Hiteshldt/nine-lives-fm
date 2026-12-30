@@ -47,7 +47,8 @@ export function touchPad(controls: Controls): HTMLElement {
   controls.onRelease = end;
 
   const pad = (name: Button, picture: IconName, label: string): HTMLElement => {
-    const node = el('button', `pad pad-${name}`, icon(picture), el('span', '', label));
+    const node = el('button', `pad pad-${name}`, icon(picture));
+    node.setAttribute('aria-label', label);
     node.type = 'button';
     let repeat = 0;
     node.addEventListener('pointerdown', (e) => {

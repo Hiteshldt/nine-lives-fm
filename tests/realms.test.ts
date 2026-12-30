@@ -23,8 +23,8 @@ describe.each(ORDER)('the realm "%s"', (id) => {
 
   it('lets you reach everything once the gates are open', () => {
     const w = createWorld(realm);
-    openGates(w, [1, 3]);
-    for (const to of [...realm.posts, ...realm.people.map((p) => p.at), ...realm.chests.map((c) => c.at), realm.boss.at, realm.exit]) expect(reach(w, to), `${to.x},${to.y}`).toBe(true);
+    openGates(w, [1, 3, 5]);
+    for (const to of [...realm.posts, ...realm.people.map((p) => p.at), ...realm.chests.map((c) => c.at), realm.boss.at, realm.exit, ...realm.treats, ...realm.traps.map((t) => t.at)]) expect(reach(w, to), `${to.x},${to.y}`).toBe(true);
     for (const f of realm.foes) expect(reach(w, f.at, 1.4), `${f.kind} at ${f.at.x},${f.at.y}`).toBe(true);
   });
 
@@ -33,6 +33,9 @@ describe.each(ORDER)('the realm "%s"', (id) => {
     expect(reach(shut, realm.foes.find((f) => f.room === 3)!.at)).toBe(false);
     openGates(shut, [1]);
     expect(reach(shut, realm.foes.find((f) => f.room === 3)!.at, 1.4)).toBe(true);
+    expect(reach(shut, realm.foes.find((f) => f.room === 5)!.at)).toBe(false);
+    openGates(shut, [3]);
+    expect(reach(shut, realm.foes.find((f) => f.room === 5)!.at, 1.4)).toBe(true);
     expect(reach(shut, realm.boss.at)).toBe(false);
   });
 

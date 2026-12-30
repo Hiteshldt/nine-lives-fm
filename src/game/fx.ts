@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { TAU } from '../sim/geometry.ts';
 import type { Vec } from '../sim/types.ts';
-import { ATLAS, DEPTH, PX } from './art.ts';
+import { ATLAS, DEPTH, PX, VFX } from './art.ts';
 
 interface Bit {
   image: Phaser.GameObjects.Image;
@@ -43,6 +43,32 @@ interface Bolt {
   color: number;
 }
 
+/** Frames in each borrowed effect. See tools/art/vfx.ts. */
+const SHOWS = { ring: 8, spark: 9, lash: 10, nova: 12, stars: 13, ice: 12, cross: 10, ember: 10, whirl: 10, flame: 12, petal: 10, wisp: 10, blast: 12, burst: 10, puff: 8 };
+export type ShowName = keyof typeof SHOWS;
+
+interface Show {
+  image: Phaser.GameObjects.Image;
+  name: ShowName;
+  age: number;
+  life: number;
+}
+
+/** A bead of light that flies to whoever earned it. */
+interface Orb {
+  image: Phaser.GameObjects.Image;
+  vx: number;
+  vy: number;
+  age: number;
+}
+
+interface Ghost {
+  image: Phaser.GameObjects.Image;
+  age: number;
+  life: number;
+  alpha: number;
+}
+
 interface Ripple {
   x: number;
   y: number;
@@ -69,6 +95,9 @@ export class Fx {
   private numbers: Number3[] = [];
   private bolts: Bolt[] = [];
   private ripples: Ripple[] = [];
+  private shows: Show[] = [];
+  private orbs: Orb[] = [];
+  private ghosts: Ghost[] = [];
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
@@ -91,6 +120,35 @@ export class Fx {
       const v = (o.speed ?? 60) * (0.35 + Math.random());
       this.bit(o.sprite ?? ['puff_2', 'puff_3'], at.x * PX, at.y * PX - (o.lift ?? 6), { vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.7 - (o.up ?? 20), gravity: o.gravity ?? 120, life: (o.life ?? 0.5) * (0.6 + Math.random() * 0.7), tint: tints[i % tints.length]!, spin: (Math.random() - 0.5) * 12, ...(o.add ? { add: true } : {}) });
     }
+  }
+
+  /** Plays one of the borrowed animations once. */
+  show(name: ShowName, at: Vec, o: Partial<{ life: number; scale: number; tint: number; add: boolean; lift: number; angle: number; depth: number; flip: boolean; alpha: number }> = {}): void {
+    if (this.shows.length > 40) return;
+    const image = this.scene.add.image(at.x * PX, at.y * PX - (o.lift ?? 8), VFX, `fx_${name}_0`).setDepth(o.depth ?? DEPTH.effects - 0.2).setScale(o.scale ?? 1).setRotation(o.angle ?? 0).setFlipX(o.flip ?? false).setAlpha(o.alpha ?? 1);
+    if (o.tint !== undefined) image.setTint(o.tint);
+    if (o.add ?? true) image.setBlendMode(Phaser.BlendModes.ADD);
+    this.shows.push({ image, name, age: 0, life: o.life ?? 0.4 });
+  }
+
+  /** Something that shoots up out of the floor, stays a moment and goes back. */
+  sprout(frame: string, at: Vec, life: number): void {
+    const image = this.scene.add.image(at.x * PX, at.y * PX + 9, ATLAS, frame).setOrigin(0.5, 1).setDepth(DEPTH.standing(at.y * PX)).setScale(1, 0);
+    this.scene.tweens.chain({ targets: image, tweens: [{ scaleY: 1.15, duration: 60 }, { scaleY: 1, duration: 60 }, { scaleY: 0, delay: life * 1000 - 220, duration: 100 }], onComplete: () => image.destroy() });
+  }
+
+  orbsFrom(at: Vec, count: number, tint: number): void {
+    for (let i = 0; i < count && this.orbs.length < 60; i++) {
+      const a = Math.random() * TAU, v = 60 + Math.random() * 110;
+      const image = this.scene.add.image(at.x * PX, at.y * PX - 10, ATLAS, 'puff_2').setDepth(DEPTH.effects).setTint(tint).setBlendMode(Phaser.BlendModes.ADD);
+      this.orbs.push({ image, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, age: -Math.random() * 0.12 });
+    }
+  }
+
+  /** Leaves a fading copy of a sprite behind it. */
+  ghost(of: Phaser.GameObjects.Image, tint: number, life = 0.28, alpha = 0.55): void {
+    const image = this.scene.add.image(of.x, of.y, of.texture.key, of.frame.name).setOrigin(of.originX, of.originY).setFlip(of.flipX, of.flipY).setScale(of.scaleX, of.scaleY).setRotation(of.rotation).setDepth(of.depth - 0.5).setTint(tint).setTintMode(1).setAlpha(alpha);
+    this.ghosts.push({ image, age: 0, life, alpha });
   }
 
   slash(at: Vec, angle: number, reach: number, arc: number, colors: Slash['colors'], way: 1 | -1, life = 0.17): void {
@@ -149,7 +207,10 @@ export class Fx {
   }
 
   clear(): void {
-    for (const b of this.bits) b.image.destroy();
+    for (const b of [...this.bits, ...this.shows, ...this.orbs, ...this.ghosts]) b.image.destroy();
+    this.shows = [];
+    this.orbs = [];
+    this.ghosts = [];
     this.bits = [];
     this.slashes = [];
     this.numbers = [];
@@ -163,7 +224,33 @@ export class Fx {
     this.floor.clear();
   }
 
-  draw(dt: number): void {
+  draw(dt: number, home: Vec): number {
+    let caught = 0;
+    for (const s of this.shows) {
+      s.age += dt;
+      s.image.setFrame(`fx_${s.name}_${Math.min(SHOWS[s.name] - 1, Math.floor((s.age / s.life) * SHOWS[s.name]))}`);
+      if (s.age >= s.life) s.image.destroy();
+    }
+    this.shows = this.shows.filter((s) => s.age < s.life);
+    for (const g of this.ghosts) {
+      g.age += dt;
+      g.image.setAlpha(g.alpha * Math.max(0, 1 - g.age / g.life));
+      if (g.age >= g.life) g.image.destroy();
+    }
+    this.ghosts = this.ghosts.filter((g) => g.age < g.life);
+    this.orbs = this.orbs.filter((o) => {
+      o.age += dt;
+      const [dx, dy] = [home.x - o.image.x, home.y - 10 - o.image.y], d = Math.hypot(dx, dy);
+      // Out first, then home, faster and faster.
+      const pull = Math.max(0, o.age - 0.16) * 3400, drag = Math.exp(-dt * (o.age < 0.16 ? 5 : 3));
+      o.vx = o.vx * drag + (dx / Math.max(d, 1)) * pull * dt;
+      o.vy = o.vy * drag + (dy / Math.max(d, 1)) * pull * dt;
+      o.image.x += o.vx * dt;
+      o.image.y += o.vy * dt;
+      if (Math.random() < dt * 22) this.bit('puff_3', o.image.x, o.image.y, { life: 0.22, tint: o.image.tint, add: true });
+      if ((o.age > 0.2 && d < 9) || o.age > 2) { o.image.destroy(); caught += 1; return false; }
+      return true;
+    });
     for (const s of this.slashes) {
       s.age += dt;
       const t = Math.min(1, s.age / s.life);
@@ -173,10 +260,10 @@ export class Fx {
       const R = s.reach * PX;
       for (let a = back; a < front; a += 1.5 / R) {
         const along = (a - back) / Math.max(0.01, front - back);
-        const thick = Math.max(1, Math.round(along * 9 * (1 - t * 0.6)));
+        const thick = Math.max(1, Math.round(along ** 0.8 * 13 * (1 - t * 0.6)));
         const angle = s.angle + a * s.way;
         for (let k = 0; k < thick; k += 2) {
-          this.pen.fillStyle(s.colors[k < 2 ? 0 : k < 5 ? 1 : 2], (1 - t * 0.7) * (k > 5 ? 0.6 : 1));
+          this.pen.fillStyle(s.colors[k < 3 ? 0 : k < 7 ? 1 : 2], (1 - t * 0.7) * (k > 9 ? 0.35 : k > 6 ? 0.65 : 1));
           this.pen.fillRect(Math.round(cx + Math.cos(angle) * (R - k)), Math.round(cy + Math.sin(angle) * (R - k)), 2, 2);
         }
       }
@@ -221,5 +308,6 @@ export class Fx {
       if (t >= 1) b.image.destroy();
     }
     this.bits = this.bits.filter((b) => b.age < b.life);
+    return caught;
   }
 }
