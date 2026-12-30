@@ -328,7 +328,7 @@ export class Stage extends Phaser.Scene {
     const hiders = [this.hero.at, ...[...this.foes.values()].map((f) => f.at)];
     for (const image of this.tall) {
       const hiding = hiders.some((f) => f.y < image.y - 3 && f.y > image.y - image.height && Math.abs(f.x - image.x) < image.width / 2 + 3);
-      image.setAlpha(image.alpha + ((hiding ? 0.4 : 1) - image.alpha) * 0.16);
+      image.setAlpha(image.alpha + ((hiding ? 0.2 : 1) - image.alpha) * 0.16);
     }
   }
 
