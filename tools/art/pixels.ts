@@ -182,3 +182,33 @@ export function toPng(p: Pixels): Buffer {
     chunk('IHDR', head), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', new Uint8Array()),
   ]);
 }
+
+/**
+ * The same picture with at most 255 colours, one byte a dot. For the big ones, where it halves the download. Starts with
+ * the commonest colours and skips any that's nearly the same as one it has, so rare bright things keep theirs.
+ */
+export function toSmallPng(p: Pixels): Buffer {
+  const dots = new Uint32Array(p.data.buffer, p.data.byteOffset, p.w * p.h);
+  const seen = new Map<number, number>();
+  for (const c of dots) seen.set(c, (seen.get(c) ?? 0) + 1);
+  const all = [...seen].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+  const [r, g, b, a] = [(c: number) => c & 255, (c: number) => (c >> 8) & 255, (c: number) => (c >> 16) & 255, (c: number) => c >>> 24];
+  const apart = (x: number, y: number): number => (a(x) !== a(y) ? 1e6 : 0) + 3 * (r(x) - r(y)) ** 2 + 5 * (g(x) - g(y)) ** 2 + 2 * (b(x) - b(y)) ** 2;
+  let palette: number[] = [];
+  for (let gap = 0; ; gap = gap * 1.35 + 4) {
+    palette = [];
+    for (const c of all) { if (palette.every((q) => apart(q, c) > gap)) palette.push(c); if (palette.length > 255) break; }
+    if (palette.length <= 255) break;
+  }
+  const nearest = new Map(all.map((c) => [c, palette.reduce((best, q, i) => (apart(q, c) < apart(palette[best]!, c) ? i : best), 0)]));
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(p.w, 0);
+  head.writeUInt32BE(p.h, 4);
+  head.set([8, 3, 0, 0, 0], 8);
+  const raw = Buffer.alloc((p.w + 1) * p.h);
+  for (let y = 0, i = 0; y < p.h; y++) for (let x = 0; x < p.w; x++, i++) raw[y * (p.w + 1) + 1 + x] = nearest.get(dots[i]!)!;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', head), chunk('PLTE', Uint8Array.from(palette.flatMap((c) => [r(c), g(c), b(c)]))), chunk('tRNS', Uint8Array.from(palette.map(a))), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', new Uint8Array()),
+  ]);
+}

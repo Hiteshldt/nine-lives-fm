@@ -637,6 +637,8 @@ export class Session {
     hero.swing = null;
     hero.dash = null;
     hero.napping = true;
+    // The others find a bit of him each.
+    for (const h of this.world.heroes) if (h.id > 0) Object.assign(h, { at: { x: god.x + (h.id === 1 ? -1.5 : 1.5), y: god.y + 0.5 }, prev: { x: god.x + (h.id === 1 ? -1.5 : 1.5), y: god.y + 0.5 }, swing: null, dash: null, down: false, napping: true });
   }
 
   private gone(): void {

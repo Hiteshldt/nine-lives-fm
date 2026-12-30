@@ -23,8 +23,18 @@ It ends when Tuna falls asleep on the god, because nobody may move a sleeping ca
 | Crumb, a mouse in a thimble helmet | A vase in Naptos | Comes along, fetches sardines and startles monsters with cymbals |
 | The Duchess, the gods' own cat | Four worlds | Has the sunbeam. Two duels, then a change of heart |
 | Icarus | Every world | Nearly has it working |
-| Fifteen kittens | Cages off the road | Follow him in a line, and share the sunbeam at the end |
+| Twenty kittens | Cages off the road | Follow him in a line, and share the sunbeam at the end |
 | Phyllis, Stavros, Sharon, Bolt and the doorman | One in each world | Want soup, a scratch, a ticket, a friend and a name on the list |
+
+## Three cats
+
+| Cat | Weapon | Power | Good at |
+|---|---|---|---|
+| Sword | Letter opener | Spins like a drill | Taking hits |
+| Bow | Rubber bands and chopsticks | A shower of arrows | Staying away |
+| Mage | A feather toy | Knocks everyone silly and heals friends | Crowds, and company |
+
+One to three can play together. Each extra cat brings more monsters, some from later worlds, and bosses with more health.
 
 ## Rules we keep
 

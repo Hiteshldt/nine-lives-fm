@@ -12,7 +12,7 @@ Everything below is true of the game as it is today.
 | Summary | 280 characters | Below |
 | Cover image | | [cover.png](cover.png), 16:9 |
 | Technologies used | | Below |
-| PDF deck | 50 MB, one file | [deck.pdf](deck.pdf), seven slides |
+| PDF deck | 50 MB, one file | [deck.pdf](deck.pdf), eight slides |
 | YouTube link | 5 minutes, not private | The gameplay video, once uploaded |
 | Playable link | Free, no login | https://nine-lives-fm.vercel.app |
 | Public GitHub repo | README covers running it and AI use | https://github.com/Hiteshldt/nine-lives-fm |
@@ -24,7 +24,7 @@ Wrath of Tuna: an epic about a nap
 
 ### Summary
 
-The gods stole a cat's sunbeam. He wants it back. A funny action RPG in your browser: five long worlds, a mouse with cymbals, a spoilt rival, a lost Minotaur, Medusa in hair rollers and fifteen kittens to rescue. You are armed with a frying pan and the Herring of Truth.
+The gods stole a cat's sunbeam. He wants it back. A funny action RPG in your browser, alone or with two friends. Pick sword, bow or magic and cross five long worlds, past a lost Minotaur, Medusa in hair rollers and a very spoilt rival. Rescue twenty kittens on the way.
 
 ### Long description
 
@@ -32,13 +32,13 @@ The event form doesn't list this field, but the general rules ask for 100 words 
 
 Epics are usually about honour. This one is about a nap. Tuna is a temple cat who has slept in the same sunbeam for nine years. One morning the gods take it to use as a reading light, and he goes to get it back.
 
-Wrath of Tuna is a top-down action RPG that runs in a browser tab, free and with no login. Each of its five worlds is one long road, with villages, mazes and side paths, and the day turns to night as you walk. You fight with combos, dodges and five very different weapons, choose gifts as you level up, and meet five bosses who each defeat themselves a little. A mouse joins you, a spoilt rival gets in your way, and caged kittens follow you once you let them out. The story is acted out in pictures, with very few words.
+Wrath of Tuna is a top-down action RPG that runs in a browser tab, free and with no login. Each of its five worlds is one long road, with villages, mazes and side paths, and the day turns to night as you walk. Pick a cat with a sword, a bow or magic, and play alone or send up to two friends a link. You fight with combos, dodges and a growing pile of odd weapons, choose gifts as you level up, and meet five bosses who each defeat themselves a little. A mouse joins you, a spoilt rival gets in your way, and caged kittens follow you once you let them out. The story is acted out in pictures, with very few words.
 
 After each realm, a Greek chorus sings about what you actually did and names omens that change the next one. The code, art, shaders and tests were made with AI coding tools, and the full log is in the repo. Music, recorded sounds and some effects are public-domain packs, all credited. This is an early version, and we are still building.
 
 ### Technologies
 
-TypeScript, Phaser 4, Vite, Vitest, Zod, Vercel, Claude (Opus 5.6), Claude Code (Opus 5.6), OpenAI Codex (GPT-6)
+TypeScript, Phaser 4, WebRTC, Vite, Vitest, Zod, Vercel Functions, Claude (Opus 5.6), Claude Code (Opus 5.6), OpenAI Codex (GPT-6)
 
 ## YouTube
 

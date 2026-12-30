@@ -8,7 +8,7 @@ import { paintGround } from './ground.ts';
 import { peopleFrames } from './people.ts';
 import { mountain } from './mountain.ts';
 import { pack } from './pack.ts';
-import { Pixels, toPng } from './pixels.ts';
+import { Pixels, toPng, toSmallPng } from './pixels.ts';
 import { scenerySprites } from './scenery.ts';
 import { cliff, cover, lettering, vista } from './title.ts';
 import { body, chorus, dye, hero, ribbon, tail } from './tuna.ts';
@@ -18,8 +18,8 @@ const DOCS = new URL('../../docs/', import.meta.url);
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 let total = 0;
-const save = (name: string, body: Pixels | string, base = OUT): void => {
-  const data = typeof body === 'string' ? Buffer.from(body) : toPng(body);
+const save = (name: string, body: Pixels | string, base = OUT, write = toPng): void => {
+  const data = typeof body === 'string' ? Buffer.from(body) : write(body);
   writeFileSync(new URL(name, base), data);
   if (base === OUT) total += data.length;
   console.log(`${name.padEnd(18)} ${(data.length / 1024).toFixed(1)} KB`);
@@ -36,7 +36,7 @@ const KINDS: Record<string, number> = { olive: 2, blossom: 2, victim: 3, house: 
 for (const id of ORDER) {
   const realm = realmOf(id);
   const ground = paintGround(realm);
-  save(`${id}.png`, ground);
+  save(`${id}.png`, ground, undefined, toSmallPng);
   // A small copy with everything standing on it, for the water to reflect.
   const whole = new Pixels(ground.w, ground.h);
   whole.blit(ground, 0, 0);
@@ -46,7 +46,7 @@ for (const id of ORDER) {
   });
   const small = new Pixels(Math.ceil(whole.w / 4), Math.ceil(whole.h / 4));
   for (let y = 0; y < small.h; y++) for (let x = 0; x < small.w; x++) { const f = ((y * 4 + 2) * whole.w + x * 4 + 2) * 4; if (whole.data[f + 3]! > 0) small.data.set(whole.data.subarray(f, f + 4), (y * small.w + x) * 4); }
-  if (id === 'ruins' || id === 'garden') save(`${id}_mirror.png`, small);
+  if (id === 'ruins' || id === 'garden') save(`${id}_mirror.png`, small, undefined, toSmallPng);
 }
 save('map.png', mountain());
 

@@ -257,3 +257,27 @@ Claude Code with Claude Opus 5.6:
 | Thinking about a real player | Quitting could lose ten minutes | Checkpoints |
 
 The whole story was played in Chrome by the scripted player with no errors, and each world was run in WebKit. Both held 60 frames a second. 107 tests pass. No person has played this version yet.
+
+## 30 December 2026 · Three cats, playing together, a new front page
+
+> upgrade the first page no, can add multiplayer too? possible? see then yoou need to limit user for multiplayer, if the server will be able to handle that, then only allow multiplayer, 2 - 3 people playing together, but then levels get tougher, types laos, some with arrow not sword, can selecte that too, sword, arrow, mage, each with power, make the level bigger, no login / save for now, just basic thing doing is fine, basic multplayer
+
+Hitesh sent a screenshot with this. The title was covering the cat's face on that size of window.
+
+Claude Code with Claude Opus 5.6:
+
+- **Front page.** The lettering and the cat now always have room for each other. You choose your cat there, and the one on the cliff changes hats to match. Sunbeams, ships, birds and followers were added to the painting.
+- **Three cats.** Sword, bow and mage, each with their own look, attack and power.
+- **Playing together.** One to three players, by link or by a four-letter code, with no login. The host's browser runs the game and the others connect straight to it, so the server only makes introductions. Rooms hold three, and the server limits how many can be opened.
+- **Tougher in company.** More monsters, some that only turn up for a party, and more health on bosses. A friend can help you up.
+- **Longer roads.** Each world has about seven more places, for 1.6 times the ground and nearly twice the monsters of the version before. A fourth kitten and golden sardine are hidden in each.
+
+| Found by | Problem | Fix |
+|---|---|---|
+| Hitesh's screenshot | The title covered the cat | The painting is laid out around both |
+| Scripted players with bows | They got stuck shooting at maze walls | They look for a clear shot first |
+| Unit test | A crystal had grown in a maze's only doorway | Nothing grows inside mazes |
+| Test-building for Vercel | The room service gave type warnings | It has its own settings, and was run exactly as built |
+| Pictures from Chrome | The mage's burst whited out the fight | A softer burst |
+
+Three separate browsers met through the room service and played together in Chrome. A guest in WebKit, the engine Safari uses, joined a host in Chrome. Choosing gifts, being helped up, a boss, moving to the next world, losing, leaving and the ending were each tried with two players. All of that was on one computer, so it hasn't been tried between two homes yet. 120 tests pass. No person has played this version yet.

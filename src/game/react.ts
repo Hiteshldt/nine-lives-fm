@@ -43,7 +43,7 @@ export function react(stage: Stage, e: SimEvent, w: World): void {
       if (e.weapon === 'herring') { fx.show('ice', e.at, { life: 0.5, scale: 1.5, tint: 0x9adfff }); fx.show('cross', e.at, { life: 0.4, scale: 1.6 }); fx.ripple(e.at, 4.6, 0xa8e4f4, 0.45); }
       if (e.weapon === 'pan') fx.show('whirl', e.at, { life: 0.5, scale: 2.4, tint: 0xffa050 });
       if (e.weapon === 'bow') for (let i = 0; i < 16; i++) fx.bit('quill', e.at.x * PX + (Math.random() - 0.5) * 14, e.at.y * PX - 12, { vx: (Math.random() - 0.5) * 90, vy: -420 - Math.random() * 160, life: 0.5, angle: -Math.PI / 2 });
-      if (e.weapon === 'wand') { fx.show('nova', e.at, { life: 0.8, scale: 2.2, tint: 0xd89aff }); fx.show('stars', e.at, { life: 0.7, scale: 1.8, tint: 0xf0d0ff }); fx.ripple(e.at, 4.6, 0xd89aff, 0.5); }
+      if (e.weapon === 'wand') { fx.show('stars', e.at, { life: 0.7, scale: 1.3, tint: 0xa860ff, alpha: 0.5 }); fx.ripple(e.at, 4.6, 0xd89aff, 0.5); }
       if (e.weapon === 'fork') fx.show('stars', e.at, { life: 0.5, scale: 1.4, tint: 0xffe45c });
       break;
     }
@@ -193,8 +193,9 @@ function boom(stage: Stage, at: Vec, look: ZoneLook, r: number, mine: boolean): 
       stage.jolt(1.2);
       break;
     case 'magic':
-      fx.show('nova', at, { life: 0.6, scale: r * 0.5, tint: 0xd89aff });
-      fx.burst(at, 30, [0xd89aff, 0xffffff, 0xffe8a0], { speed: 190, up: 30, gravity: 0, life: 0.6, sprite: 'star', add: true });
+      fx.show('nova', at, { life: 0.5, scale: r * 0.42, tint: 0x8a3cff, alpha: 0.42 });
+      fx.ripple(at, r, 0xd89aff, 0.4);
+      fx.burst(at, 30, [0xb868ff, 0xd89aff, 0xffe8a0], { speed: 190, up: 30, gravity: 0, life: 0.6, sprite: 'star', add: true });
       wave(r * 2, 8, 0.6);
       stage.jolt(6);
       break;
