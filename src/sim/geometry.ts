@@ -24,3 +24,5 @@ export function turnTowards(from: number, to: number, maxTurn: number): number {
 export function approach(value: number, target: number, step: number): number {
   return value < target ? Math.min(target, value + step) : Math.max(target, value - step);
 }
+
+export const along = (at: Vec, angle: number, d: number): Vec => ({ x: at.x + Math.cos(angle) * d, y: at.y + Math.sin(angle) * d });

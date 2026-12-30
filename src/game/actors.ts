@@ -1,189 +1,157 @@
-import { CAT_SIZE, DOG_SIZE } from '../shared/spriteSize.ts';
 import type Phaser from 'phaser';
 import { lerp } from '../sim/geometry.ts';
-import type { Cat } from '../sim/cat.ts';
-import type { Dog } from '../sim/dog.ts';
-import type { Vec } from '../sim/types.ts';
+import type { Hero } from '../sim/hero.ts';
+import { BOSSES, WEAPONS } from '../sim/tuning.ts';
+import type { Vec, WeaponId } from '../sim/types.ts';
+import type { Foe } from '../sim/world.ts';
+import { CAT_SIZE, FOOT } from '../shared/spriteSize.ts';
 import { ATLAS, DEPTH, PX } from './art.ts';
 
 type Facing = 'side' | 'down' | 'up';
 
-function facingFrom(heading: number, was: Facing): { facing: Facing; flip: boolean } {
-  const x = Math.cos(heading);
-  const y = Math.sin(heading);
-  // Sideways wins on diagonals, and it sticks a little so the sprite doesn't flicker between two views.
-  const side = Math.abs(x) > (was === 'side' ? 0.32 : 0.45);
-  return { facing: side ? 'side' : y > 0 ? 'down' : 'up', flip: x < 0 };
-}
-
 const between = (a: Vec, b: Vec, t: number): Vec => ({ x: lerp(a.x, b.x, t) * PX, y: lerp(a.y, b.y, t) * PX });
 
-export class CatView {
+export class HeroView {
   /** Feet, in world pixels. */
   readonly at: Vec = { x: 0, y: 0 };
-  lift = 0;
   private readonly sprite: Phaser.GameObjects.Image;
   private readonly shadow: Phaser.GameObjects.Image;
-  private readonly loot: Phaser.GameObjects.Image;
+  private readonly weapon: Phaser.GameObjects.Image;
   private facing: Facing = 'side';
   private flip = false;
-  private travelled = 0;
+  private walked = 0;
   private clock = 0;
-  private squash = 0;
+  private spin = 0;
 
   constructor(scene: Phaser.Scene) {
     this.shadow = scene.add.image(0, 0, ATLAS, 'shadow').setDepth(DEPTH.shadow);
     this.sprite = scene.add.image(0, 0, ATLAS, 'cat_idle_side_0').setOrigin(0.5, CAT_SIZE.ground / CAT_SIZE.h);
-    this.loot = scene.add.image(0, 0, ATLAS, 'aerial').setScale(0.5).setVisible(false);
+    this.weapon = scene.add.image(0, 0, ATLAS, 'w_opener').setOrigin(0.12, 0.5);
   }
 
-  /** A little squash on landing. */
-  land(): void {
-    this.squash = 1;
-  }
-
-  draw(cat: Cat, alpha: number, dt: number, caught: boolean): void {
+  draw(hero: Hero, alpha: number, dt: number, down: boolean): void {
     const before = { ...this.at };
-    Object.assign(this.at, between(cat.prev, cat.pos, alpha));
+    Object.assign(this.at, between(hero.prev, hero.at, alpha));
     this.clock += dt;
-    this.travelled += Math.min(20, Math.hypot(this.at.x - before.x, this.at.y - before.y));
-    this.squash = Math.max(0, this.squash - dt * 6);
-    ({ facing: this.facing, flip: this.flip } = facingFrom(cat.heading, this.facing));
+    this.walked += Math.min(20, Math.hypot(this.at.x - before.x, this.at.y - before.y));
+    const [hx, hy] = [Math.cos(hero.heading), Math.sin(hero.heading)];
+    const side = Math.abs(hx) > (this.facing === 'side' ? 0.32 : 0.45);
+    this.facing = side ? 'side' : hy > 0 ? 'down' : 'up';
+    if (Math.abs(hx) > 0.1) this.flip = hx < 0;
 
-    const visible = cat.hiddenIn === null;
-    this.lift = cat.pounce ? Math.sin(Math.PI * cat.pounce.t) * 15 : 0;
-    const depth = DEPTH.cast(this.at.y + this.lift * 1.7);
-
-    this.sprite
-      .setVisible(visible)
-      .setPosition(this.at.x, this.at.y - this.lift)
-      .setDepth(depth)
-      .setFlipX(this.facing === 'side' && this.flip)
-      .setScale(this.squash > 0.6 ? 1.06 : 1, this.squash > 0.6 ? 0.92 : 1)
-      .setFrame(this.frame(cat, caught));
-    this.shadow
-      .setVisible(visible)
-      .setPosition(this.at.x, this.at.y)
-      .setScale(0.85 - this.lift / 50)
-      .setAlpha(1 - this.lift / 40);
-
-    const carry =
-      this.facing === 'side'
-        ? { x: this.flip ? -14 : 14, y: -12, over: 0.001 }
-        : this.facing === 'down'
-          ? { x: 0, y: -6, over: 0.001 }
-          : { x: 0, y: -21, over: -0.001 };
-    this.loot
-      .setVisible(visible && cat.carrying)
-      .setPosition(this.at.x + carry.x, this.at.y - this.lift + carry.y + Math.sin(this.travelled / 4) * 0.8)
-      .setFlipX(this.flip)
-      .setDepth(depth + carry.over);
+    const time = (n: number, fps: number): number => Math.floor(this.clock * fps) % n;
+    const moving = Math.hypot(hero.vel.x, hero.vel.y) > 0.6;
+    let frame = `cat_idle_${this.facing}_${time(8, 6)}`;
+    if (down || hero.napping) frame = `cat_nap_${time(2, 1.4)}`;
+    else if (hero.dash) frame = `cat_leap_${this.facing}_0`;
+    else if (hero.hurt > 0) frame = `cat_hurt_${this.facing}_0`;
+    else if (hero.swing && hero.swing.t < 0.16) frame = `cat_leap_${this.facing}_1`;
+    else if (moving) frame = `cat_walk_${this.facing}_${Math.floor(this.walked / 3.4) % 8}`;
+    // He spins on the spot for the Catnado, so cycle through the views.
+    if (hero.spin > 0) {
+      this.spin += dt * 26;
+      const turn = Math.floor(this.spin) % 4;
+      this.facing = turn % 2 === 0 ? 'side' : turn === 1 ? 'down' : 'up';
+      this.flip = turn === 2;
+      frame = `cat_leap_${this.facing}_0`;
+    }
+    const depth = DEPTH.standing(this.at.y);
+    const blinkOut = hero.safe > 0 && !hero.dash && hero.spin <= 0 && Math.floor(this.clock * 16) % 2 === 0 && !down;
+    this.sprite.setPosition(this.at.x, this.at.y).setFrame(frame).setFlipX((this.facing === 'side' || hero.napping || down) && this.flip).setDepth(depth).setAlpha(blinkOut ? 0.45 : 1);
+    if (hero.hurt > 0.2) this.sprite.setTint(0xff7a6a);
+    else this.sprite.clearTint();
+    this.shadow.setPosition(this.at.x, this.at.y);
+    this.drawWeapon(hero, depth, down || hero.napping);
   }
 
-  /** The cat sits somewhere particular, for the title and the broadcast. */
-  pose(x: number, y: number, dt: number, depth: number): void {
-    this.clock += dt;
-    this.at.x = x;
-    this.at.y = y;
-    this.lift = 0;
-    this.shadow.setVisible(false);
-    this.loot.setVisible(false);
-    this.sprite
-      .setVisible(true)
-      .setPosition(x, y)
-      .setDepth(depth)
-      .setFlipX(false)
-      .setScale(1)
-      .setFrame(`cat_sit_side_${Math.floor(this.clock * 5) % 8}`);
-  }
-
-  private frame(cat: Cat, caught: boolean): string {
-    const step = (count: number, stride: number): number => Math.floor(this.travelled / (stride / count)) % count;
-    const time = (count: number, fps: number): number => Math.floor(this.clock * fps) % count;
-    if (caught) return `cat_sit_side_${time(8, 6)}`;
-    if (cat.pounce) return `cat_leap_${this.facing}_${cat.pounce.t < 0.55 ? 0 : 1}`;
-    if (cat.grab !== null) return `cat_gnaw_${this.facing}_${time(4, 14)}`;
-    if (cat.gait === 'sprint') return `cat_sprint_${this.facing}_${step(6, 36)}`;
-    if (cat.gait === 'walk') return `cat_walk_${this.facing}_${step(8, 24)}`;
-    if (!cat.carrying && this.facing === 'side' && cat.idle > 3.5) return `cat_sit_side_${time(8, 5)}`;
-    return `cat_idle_${this.facing}_${time(8, 6)}`;
+  private drawWeapon(hero: Hero, depth: number, away: boolean): void {
+    const stats = WEAPONS[hero.weapon];
+    const s = hero.swing;
+    let angle: number;
+    let out = 8;
+    if (hero.spin > 0) angle = this.spin * 1.6;
+    else if (s) {
+      const t = Math.min(1, Math.max(0, (s.t - stats.windup * 0.7) / 0.12));
+      const way = s.stage % 2 === 0 ? 1 : -1;
+      const sweep = Math.min(stats.arc, 1.5);
+      angle = hero.weapon === 'fork' ? s.angle : s.angle + way * lerp(-sweep, sweep, t);
+      out = hero.weapon === 'fork' ? 4 + Math.sin(t * Math.PI) * 16 : 9;
+    } else angle = this.facing === 'up' ? -0.9 : this.flip ? Math.PI + 0.75 : -0.75;
+    const flipY = Math.cos(angle) < 0;
+    const behind = !s && hero.spin <= 0 ? this.facing === 'up' || this.facing === 'side' : Math.sin(angle) < -0.3;
+    const hold = s || hero.spin > 0 ? { x: Math.cos(angle) * out, y: Math.sin(angle) * out - 8 } : { x: this.facing === 'side' ? (this.flip ? 5 : -5) : 9, y: -8 };
+    this.weapon.setVisible(!away && !(hero.weapon === 'yarn' && s !== null)).setFrame(`w_${hero.weapon}`).setFlipY(flipY).setRotation(angle).setPosition(this.at.x + hold.x, this.at.y + hold.y).setDepth(depth + (behind ? -0.2 : 0.2));
   }
 }
 
-export class DogView {
+export const SLASH: Record<WeaponId, [number, number, number]> = {
+  opener: [0xffffff, 0xffe9a8, 0xff9a4a],
+  herring: [0xffffff, 0xa8e4f4, 0x4f8fc4],
+  yarn: [0xffffff, 0xff9a8a, 0xe8483f],
+  fork: [0xffffff, 0xfff0a0, 0x7fa8ff],
+};
+
+export class FoeView {
   readonly at: Vec = { x: 0, y: 0 };
   private readonly sprite: Phaser.GameObjects.Image;
   private readonly shadow: Phaser.GameObjects.Image;
-  private readonly bubble: Phaser.GameObjects.Image;
-  private facing: Facing = 'side';
+  private readonly name: string;
+  private walked = 0;
+  private clock = Math.random() * 3;
   private flip = false;
-  private travelled = 0;
-  private clock = 0;
-  private barking = 0;
-  private sigh = 0;
+  private rise = 0;
 
-  constructor(scene: Phaser.Scene) {
-    this.shadow = scene.add.image(0, 0, ATLAS, 'shadow').setDepth(DEPTH.shadow).setScale(1.25, 1);
-    this.sprite = scene.add.image(0, 0, ATLAS, 'dog_idle_side_0').setOrigin(0.5, DOG_SIZE.ground / DOG_SIZE.h);
-    this.bubble = scene.add.image(0, 0, ATLAS, 'bubble_what').setOrigin(0.5, 1).setDepth(DEPTH.bubbles).setVisible(false);
+  constructor(scene: Phaser.Scene, foe: Foe, late: boolean) {
+    this.name = foe.kind;
+    this.rise = late ? 1 : 0;
+    const boss = foe.kind in BOSSES;
+    this.shadow = scene.add.image(0, 0, ATLAS, 'shadow').setDepth(DEPTH.shadow).setScale((foe.r / 0.38) * (boss ? 0.95 : 0.95), (foe.r / 0.38) * 0.9);
+    this.sprite = scene.add.image(0, 0, ATLAS, `${foe.kind}_move_0`);
+    Object.assign(this.at, { x: foe.at.x * PX, y: foe.at.y * PX });
   }
 
-  bark(): void {
-    this.barking = 0.45;
-  }
-
-  giveUp(): void {
-    this.sigh = 1.8;
-  }
-
-  draw(dog: Dog, alpha: number, dt: number, caught: boolean): void {
+  draw(foe: Foe, alpha: number, dt: number): void {
     const before = { ...this.at };
-    Object.assign(this.at, between(dog.prev, dog.pos, alpha));
+    Object.assign(this.at, between(foe.prev, foe.at, alpha));
     this.clock += dt;
-    this.barking = Math.max(0, this.barking - dt);
-    this.sigh = dog.mode === 'patrol' ? Math.max(0, this.sigh - dt) : 0;
-    const moved = Math.min(20, Math.hypot(this.at.x - before.x, this.at.y - before.y));
-    this.travelled += moved;
-    ({ facing: this.facing, flip: this.flip } = facingFrom(dog.heading, this.facing));
+    this.rise = Math.max(0, this.rise - dt * 1.6);
+    const moved = Math.hypot(this.at.x - before.x, this.at.y - before.y);
+    this.walked += moved;
+    const hx = Math.cos(foe.heading);
+    if (Math.abs(hx) > 0.15) this.flip = hx < 0;
+    const boss = foe.kind in BOSSES;
+    const hovers = ['shade', 'harpy', 'cherub'].includes(foe.kind);
+    let frame = `${this.name}_move_${hovers ? Math.floor(this.clock * (foe.kind === 'harpy' ? 11 : 6)) % 4 : Math.floor(this.walked / (boss ? 9 : 4.5) + (boss ? this.clock * 1.4 : 0)) % 4}`;
+    if (foe.mode === 'windup' && foe.plan !== 'argue') frame = `${this.name}_windup_0`;
+    else if (foe.mode === 'strike' || (foe.mode === 'recover' && foe.kind === 'statue' && foe.t > 0.7)) frame = `${this.name}_strike_${Math.floor(this.clock * 12) % 2}`;
+    else if (foe.mode === 'stun' && boss) frame = `${this.name}_stun_${Math.floor(this.clock * 7) % 2}`;
 
-    const time = (count: number, fps: number): number => Math.floor(this.clock * fps) % count;
-    const step = (count: number, stride: number): number => Math.floor(this.travelled / (stride / count)) % count;
-    const f = this.facing;
-    let frame = `dog_idle_${f}_${time(6, caught ? 14 : 6)}`;
-    if (this.barking > 0) frame = `dog_bark_${f}_${time(2, 9)}`;
-    else if (dog.speed > 3.2 && moved > 0) frame = `dog_run_${f}_${step(6, 54)}`;
-    else if (dog.speed > 0.3 && moved > 0) frame = `dog_walk_${f}_${step(8, 38)}`;
-    else if (dog.mode === 'search' && !caught) frame = `dog_sniff_${f}_${time(4, 9)}`;
-
+    // Beaten bosses stay to talk.
+    const beaten = foe.hp <= 0;
+    if (beaten) frame = `${this.name}_stun_0`;
+    const size = FOOT[this.name]!;
+    const lift = foe.z * PX + (hovers ? 7 + Math.sin(this.clock * 3) * 2 : 0);
+    const shake = foe.mode === 'windup' ? Math.sin(this.clock * 60) * (boss ? 1.2 : 0.8) : 0;
+    const squash = foe.hurt > 0 && !beaten ? 1 + foe.hurt * 0.8 : 1;
+    const grow = foe.elite ? 1.25 : 1;
+    const cx = size.cx / size.w;
     this.sprite
-      .setPosition(this.at.x, this.at.y)
-      .setDepth(DEPTH.cast(this.at.y))
-      .setFlipX(f === 'side' && this.flip)
-      .setFrame(frame);
-    this.shadow.setPosition(this.at.x, this.at.y);
-
-    const thought = this.thought(dog);
-    this.bubble.setVisible(thought !== null && !caught);
-    if (thought) this.bubble.setFrame(thought).setPosition(this.at.x, this.at.y - 34 + Math.sin(this.clock * 5));
+      .setFrame(frame)
+      .setOrigin(this.flip ? 1 - cx : cx, size.ground / size.h)
+      .setFlipX(this.flip)
+      .setPosition(this.at.x + shake, this.at.y - lift + this.rise * 22)
+      .setScale(squash * grow, (2 - squash) * grow * (1 - this.rise * 0.6))
+      .setDepth(DEPTH.standing(this.at.y));
+    // Bosses get hit constantly, so theirs is a blink rather than a white-out.
+    if (!beaten && foe.hurt > (boss ? 0.125 : 0.07)) this.sprite.setTint(0xffffff).setTintMode(1);
+    else if (!beaten && foe.mode === 'windup' && Math.floor(this.clock * 12) % 2 === 0) this.sprite.setTint(0xffb0a0).setTintMode(0);
+    else if (foe.elite) this.sprite.setTint(0xffd890).setTintMode(0);
+    else this.sprite.clearTint().setTintMode(0);
+    this.shadow.setPosition(this.at.x, this.at.y).setAlpha(1 - Math.min(0.6, foe.z * 0.25));
   }
 
-  /** The bubble says how he knows, not just that he does. */
-  private thought(dog: Dog): string | null {
-    switch (dog.mode) {
-      case 'chase':
-        return 'bubble_eye';
-      case 'stare':
-        return 'bubble_what';
-      case 'search':
-        return 'bubble_nose';
-      case 'guard':
-        return dog.modeTime < 1.6 ? 'bubble_mail' : dog.sight > 0.08 ? 'bubble_what' : null;
-      case 'investigate': {
-        const why = dog.because.at(-1)?.why;
-        return why === 'lamp' ? 'bubble_mail' : why === 'ears' ? 'bubble_ear' : 'bubble_what';
-      }
-      default:
-        return this.sigh > 0 ? 'bubble_sigh' : dog.sight > 0.08 ? 'bubble_what' : null;
-    }
+  destroy(): void {
+    this.sprite.destroy();
+    this.shadow.destroy();
   }
 }

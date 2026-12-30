@@ -1,65 +1,90 @@
-import { copy, dist } from './geometry.ts';
-import { findPrompt, newCat, stepCat, type Cat, type Prompt } from './cat.ts';
-import { newDog, receiveMessage, stepDog, type Dog } from './dog.ts';
-import { gridFor, type Grid } from './grid.ts';
-import { newLamp, stepLamps, type Lamp } from './lamps.ts';
-import { newNightLog, recordStep, type NightLog } from './nightLog.ts';
-import { audibleRadius, type Noise } from './noise.ts';
-import { reachable } from './path.ts';
-import { DT, LAMP, loudness, NOISE_SECONDS, PROP } from './tuning.ts';
-import type { Heard, InputFrame, LevelDef, NoiseKind, PropKind, SimEvent, Surface, Vec } from './types.ts';
+import { angleTo, dist, lerp } from './geometry.ts';
+import { stepBoss } from './bosses.ts';
+import { isBoss, stepShots, stepZones, type Shot, type Zone } from './combat.ts';
+import { newDeeds, type Deeds } from './deeds.ts';
+import { spreadOut, stepFoe } from './foes.ts';
+import { maxHpOf, newHero, newSave, pocketOf, stepHero, type Hero, type HeroSave } from './hero.ts';
+import { addSolid, newTerrain, slide, type Solid, type Terrain } from './terrain.ts';
+import { BOSSES, DIFFICULTY, DT, FOES, HERO, PROP_R } from './tuning.ts';
+import type { BoonId, BossKind, Difficulty, FoeKind, InputFrame, OmenKind, RealmDef, SimEvent, Vec } from './types.ts';
 
-export interface Prop {
-  id: string;
-  kind: PropKind;
+export interface Foe {
+  id: number;
+  kind: FoeKind | BossKind;
+  room: number;
   at: Vec;
-  state: 'up' | 'wobbling' | 'down';
-  wobble: number;
-}
-
-/** A HUSHNET alert on its way from a lamppost to a dog. */
-export interface Message {
-  lamp: string;
-  dog: string;
-  heard: Heard;
+  prev: Vec;
+  vel: Vec;
+  home: Vec;
+  heading: number;
+  hp: number;
+  maxHp: number;
+  r: number;
+  /** Height off the ground, for hops and leaps. */
+  z: number;
+  mode: 'near' | 'windup' | 'strike' | 'recover' | 'stun';
+  /** Time left in the current mode. */
   t: number;
+  cool: number;
+  age: number;
+  hurt: number;
+  elite: boolean;
+  awake: boolean;
+  landed: boolean;
+  /** Which way round it prefers to circle. */
+  side: 1 | -1;
+  /** Bosses only. */
+  plan: string;
+  turn: number;
+  count: number;
+  phase: 0 | 1;
+  target: Vec;
 }
 
-export type Phase = 'playing' | 'caught' | 'late' | 'home';
+export type Prompt = { do: 'open' | 'talk' | 'scratch' | 'leave'; at: Vec };
 
 export interface World {
-  level: LevelDef;
-  grid: Grid;
-  phase: Phase;
+  realm: RealmDef;
+  terrain: Terrain;
+  difficulty: Difficulty;
+  omens: OmenKind[];
+  /** down: he has lost a life. over: he has lost the last one. done: on to the next realm. */
+  phase: 'playing' | 'down' | 'over' | 'done';
+  downFor: number;
   tick: number;
   time: number;
-  /** Seconds until the show is due to start. */
-  clock: number;
-  cat: Cat;
-  dogs: Dog[];
-  lamps: Lamp[];
-  props: Prop[];
-  noises: Noise[];
-  messages: Message[];
-  /** The last thing HUSHNET reported, so a second lamppost doesn't report it again. */
-  lastReport: { at: Vec; time: number } | null;
+  hero: Hero;
+  foes: Foe[];
+  shots: Shot[];
+  zones: Zone[];
+  pickups: { at: Vec; age: number }[];
+  vases: { at: Vec; solid: Solid }[];
+  chests: { at: Vec; open: boolean }[];
+  gates: { room: number; from: Vec; to: Vec; open: boolean; solids: Solid[] }[];
+  arenaGate: Solid[];
+  /** Rooms whose second wave hasn't arrived yet. */
+  waiting: Set<number>;
+  bossDown: boolean;
+  /** Seconds since the boss fell. The way out appears once he's had his last word. */
+  sinceBoss: number;
+  lastPost: Vec;
   prompt: Prompt | null;
-  /** Everything that happened on the last step. Sound, captions, effects and the log all read from here. */
+  /** Everything that happened on the last step. Pictures, sound, captions and the Chorus all read from here. */
   events: SimEvent[];
-  log: NightLog;
-  /** Tiles a dog can get to. Fenced-off corners are not in here. */
-  dogArea: Set<number>;
+  deeds: Deeds;
+  /** Level-ups the player hasn't chosen a gift for yet. */
+  gifts: number;
+  zapped: Set<number>;
+  nextId: number;
   random: () => number;
-  addNoise: (kind: NoiseKind, surface: Surface, at: Vec, db: number) => void;
+  spawn: (kind: FoeKind, at: Vec, room: number, elite?: boolean) => Foe;
+  gainXp: (amount: number) => void;
+  onFoeDown: (foe: Foe) => void;
+  onHeroDown: (by: string) => void;
 }
 
-export interface WorldOptions {
-  seed?: number;
-  brokenLamps?: string[];
-}
-
-/** Small seeded random generator, so the same night with the same buttons always plays out the same way. */
-function mulberry32(seed: number): () => number {
+/** Small seeded random generator, so the same fight with the same buttons always plays out the same way. */
+export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -69,99 +94,264 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-export function createWorld(level: LevelDef, options: WorldOptions = {}): World {
-  const grid = gridFor(level);
-  const broken = options.brokenLamps ?? [];
+function makeFoe(w: World, kind: FoeKind | BossKind, at: Vec, room: number, elite: boolean): Foe {
+  const boss = kind in BOSSES ? BOSSES[kind as BossKind] : null;
+  const stats = boss ?? FOES[kind as FoeKind];
+  const hp = Math.round(stats.hp * DIFFICULTY[w.difficulty].foeHp * (elite ? 1.7 : 1));
+  return {
+    id: w.nextId++, kind, room, at: { ...at }, prev: { ...at }, vel: { x: 0, y: 0 }, home: { ...at }, heading: Math.PI / 2, hp, maxHp: hp, r: stats.r * (elite ? 1.15 : 1), z: 0,
+    mode: 'near', t: 0, cool: 0, age: w.random() * 6, hurt: 0, elite, awake: false, landed: false, side: w.random() < 0.5 ? 1 : -1, plan: '', turn: 0, count: 0, phase: 0, target: { ...at },
+  };
+}
+
+/** A row of solid circles between two points. */
+function bar(t: Terrain, from: Vec, to: Vec): Solid[] {
+  const n = Math.max(1, Math.ceil(dist(from, to) / 0.55));
+  return Array.from({ length: n + 1 }, (_, i) => addSolid(t, { x: lerp(from.x, to.x, i / n), y: lerp(from.y, to.y, i / n) }, 0.42));
+}
+
+export interface WorldOptions {
+  difficulty?: Difficulty;
+  hero?: HeroSave;
+  omens?: OmenKind[];
+  seed?: number;
+}
+
+export function createWorld(realm: RealmDef, options: WorldOptions = {}): World {
+  const terrain = newTerrain(realm.width, realm.height, realm.cells);
+  for (const { kind, at } of realm.props) {
+    if (PROP_R[kind] > 0) addSolid(terrain, at, PROP_R[kind]);
+    // Wide things get a wall along their front.
+    const half = kind === 'temple' ? 5.7 : kind === 'bed' ? 5 : 0;
+    if (half > 0) bar(terrain, { x: at.x - half, y: at.y - 0.5 }, { x: at.x + half, y: at.y - 0.5 });
+  }
+  const omens = options.omens ?? [];
   const w: World = {
-    level,
-    grid,
-    phase: 'playing',
-    tick: 0,
-    time: 0,
-    clock: level.secondsToAir,
-    cat: newCat(level.start),
-    dogs: level.dogs.map((d) => newDog(d.id, d.name, d.route)),
-    lamps: level.lamps.map((l) => newLamp(l.id, l.at, broken.includes(l.id))),
-    props: level.props.map((p) => ({ ...p, at: copy(p.at), state: 'up', wobble: 0 })),
-    noises: [],
-    messages: [],
-    lastReport: null,
-    prompt: null,
-    events: [],
-    log: newNightLog(level.night, level.job.part),
-    dogArea: reachable(grid, level.dogs[0]!.route[0]!.at),
-    random: mulberry32(options.seed ?? 1),
-    addNoise(kind, surface, at, db) {
-      w.noises.push({ at: copy(at), kind, surface, db, secondsLeft: NOISE_SECONDS[kind] });
-      w.events.push({ type: 'noise', heard: { kind, surface, db, at: copy(at) }, radius: audibleRadius(db, LAMP.ear.threshold) });
+    realm, terrain, omens, difficulty: options.difficulty ?? 'alley', phase: 'playing', downFor: 0, tick: 0, time: 0,
+    hero: newHero(options.hero ?? newSave(), realm.start),
+    foes: [], shots: [], zones: [], pickups: [],
+    vases: realm.vases.map((at) => ({ at, solid: addSolid(terrain, at, 0.32) })),
+    chests: realm.chests.map((c) => ({ at: c.at, open: false })),
+    gates: realm.gates.map((g) => ({ ...g, open: false, solids: bar(terrain, g.from, g.to) })),
+    arenaGate: [], waiting: new Set(realm.foes.filter((f) => f.wave === 2).map((f) => f.room)), bossDown: false, sinceBoss: 0, lastPost: realm.start, prompt: null, events: [], deeds: newDeeds(realm.id), gifts: 0,
+    zapped: new Set(), nextId: 1, random: mulberry32(options.seed ?? 1),
+    spawn(kind, at, room, elite = false) {
+      const foe = makeFoe(w, kind, at, room, elite);
+      foe.awake = room < 0;
+      w.foes.push(foe);
+      return foe;
+    },
+    gainXp(amount) {
+      const { hero } = w;
+      hero.xp += amount * DIFFICULTY[w.difficulty].xp * (omens.includes('sunny') ? 1.25 : 1);
+      while (hero.xp >= HERO.xpFor(hero.level)) {
+        hero.xp -= HERO.xpFor(hero.level);
+        hero.level += 1;
+        w.gifts += 1;
+        w.events.push({ type: 'level', level: hero.level });
+      }
+    },
+    onFoeDown(foe) {
+      const boss = isBoss(foe);
+      w.deeds.felled[foe.kind] = (w.deeds.felled[foe.kind] ?? 0) + 1;
+      w.events.push({ type: 'foeDown', at: { ...foe.at }, kind: foe.kind, id: foe.id });
+      w.gainXp(boss ? BOSSES[foe.kind as BossKind].xp : FOES[foe.kind as FoeKind].xp * (foe.elite ? 2 : 1));
+      if (!boss && w.random() < (omens.includes('feast') ? 0.2 : 0.09)) w.pickups.push({ at: { ...foe.at }, age: 0 });
+      if (!boss) return;
+      w.bossDown = true;
+      w.shots = [];
+      w.zones = [];
+      for (const f of w.foes) if (f.room < 0 && f !== foe) f.hp = 0;
+      for (const s of w.arenaGate) s.on = false;
+      w.hero.safe = 3;
+      w.events.push({ type: 'bossDown', kind: foe.kind as BossKind, at: { ...foe.at } });
+    },
+    onHeroDown(by) {
+      const { hero } = w;
+      hero.hp = 0;
+      hero.lives -= 1;
+      hero.dash = null;
+      hero.spin = 0;
+      w.deeds.deaths += 1;
+      w.deeds.lastKiller = by;
+      w.phase = 'down';
+      w.downFor = 0;
+      w.events.push({ type: 'heroDown', by, livesLeft: hero.lives });
     },
   };
+  if (omens.includes('feast')) w.hero.sardines = pocketOf(w.hero);
+  const first = realm.foes.filter((f) => f.wave !== 2);
+  for (const f of first) w.foes.push(makeFoe(w, f.kind, f.at, f.room, f.elite ?? false));
+  if (omens.includes('crowd')) {
+    for (const f of first.filter((_, i) => i % 4 === 1)) w.foes.push(makeFoe(w, f.kind, slide(terrain, { x: f.at.x + 1.1, y: f.at.y + 0.7 }, 0.5), f.room, false));
+  }
+  w.foes.push(makeFoe(w, realm.boss.kind, realm.boss.at, 99, false));
   return w;
 }
 
-function stepProps(w: World): void {
-  for (const prop of w.props) {
-    if (prop.state !== 'wobbling') continue;
-    prop.wobble += DT / PROP.wobbleSeconds;
-    if (prop.wobble < 1) continue;
-    prop.state = 'down';
-    w.grid.posts = w.grid.posts.filter((p) => p.prop !== prop.id);
-    w.addNoise(prop.kind, 'stone', prop.at, loudness(prop.kind, 'stone'));
-    w.events.push({ type: 'crash', prop: prop.id, kind: prop.kind, at: copy(prop.at) });
+export const bossOf = (w: World): Foe | undefined => w.foes.find(isBoss);
+
+const inArena = (w: World, at: Vec, margin: number): boolean => {
+  const { x, y, rx, ry } = w.realm.boss.arena;
+  return ((at.x - x) / (rx - margin)) ** 2 + ((at.y - y) / (ry - margin)) ** 2 < 1;
+};
+
+/** Wakes at the last scratching post with one life fewer. What's dead stays dead. What isn't has had a rest. */
+export function rise(w: World): void {
+  const { hero } = w;
+  hero.at = { ...w.lastPost, y: w.lastPost.y + 0.9 };
+  hero.prev = { ...hero.at };
+  hero.vel = { x: 0, y: 0 };
+  hero.hp = hero.maxHp;
+  hero.sardines = pocketOf(hero);
+  hero.safe = 1.5;
+  hero.swing = null;
+  hero.landed = false;
+  hero.fury = 0;
+  w.shots = [];
+  w.zones = [];
+  w.foes = w.foes.filter((f) => f.room >= 0);
+  for (const f of w.foes) {
+    if (f.hp <= 0) continue;
+    Object.assign(f, { at: { ...f.home }, prev: { ...f.home }, vel: { x: 0, y: 0 }, hp: f.maxHp, mode: 'near', t: 0, z: 0, awake: false, phase: 0, turn: 0, count: 0, plan: '', landed: false });
+  }
+  for (const s of w.arenaGate) s.on = false;
+  w.arenaGate = [];
+  w.phase = 'playing';
+}
+
+/** How long a beaten boss gets before the exit opens, in seconds. */
+export const LAST_WORDS = 2;
+
+function findPrompt(w: World): Prompt | null {
+  const { at } = w.hero;
+  const chest = w.chests.find((c) => !c.open && dist(c.at, at) < 1.3);
+  if (chest) return { do: 'open', at: chest.at };
+  if (w.sinceBoss > LAST_WORDS && dist(w.realm.exit, at) < 1.6) return { do: 'leave', at: w.realm.exit };
+  const person = w.realm.people.find((p) => dist(p.at, at) < 1.7);
+  if (person) return { do: 'talk', at: person.at };
+  const post = w.realm.posts.find((p) => dist(p, at) < 1.25);
+  return post ? { do: 'scratch', at: post } : null;
+}
+
+function use(w: World, prompt: Prompt): void {
+  const { hero, realm } = w;
+  if (prompt.do === 'open') {
+    const i = w.chests.findIndex((c) => c.at === prompt.at);
+    const { gives } = realm.chests[i]!;
+    w.chests[i]!.open = true;
+    if ('weapon' in gives) {
+      if (!hero.weapons.includes(gives.weapon)) hero.weapons.push(gives.weapon);
+      hero.weapon = gives.weapon;
+    } else if (!hero.relics.includes(gives.relic)) hero.relics.push(gives.relic);
+    w.events.push({ type: 'chest', at: { ...prompt.at }, gives });
+  } else if (prompt.do === 'talk') w.events.push({ type: 'talk', id: realm.people.find((p) => p.at === prompt.at)!.id });
+  else if (prompt.do === 'scratch') {
+    hero.hp = hero.maxHp;
+    hero.sardines = pocketOf(hero);
+    hero.landed = false;
+    w.lastPost = prompt.at;
+    w.events.push({ type: 'post', at: { ...prompt.at } });
+  } else {
+    w.phase = 'done';
+    w.events.push({ type: 'leave' });
   }
 }
 
-function stepMessages(w: World): void {
-  for (const message of w.messages) message.t += DT / LAMP.messageSeconds;
-  for (const message of w.messages.filter((m) => m.t >= 1)) {
-    receiveMessage(
-      w,
-      w.dogs.find((d) => d.id === message.dog)!,
-      { why: 'lamp', lamp: message.lamp, heard: message.heard },
-    );
+function stepPlaces(w: World): void {
+  const { hero } = w;
+  if (w.bossDown) w.sinceBoss += DT;
+  for (const room of w.waiting) {
+    if (w.foes.some((f) => f.room === room && f.hp > 0)) continue;
+    w.waiting.delete(room);
+    const late = w.realm.foes.filter((f) => f.room === room && f.wave === 2);
+    for (const f of late) {
+      const foe = w.spawn(f.kind, f.at, room);
+      foe.awake = true;
+      foe.mode = 'stun';
+      foe.t = 0.8;
+    }
+    w.events.push({ type: 'wave', spots: late.map((f) => f.at) });
   }
-  w.messages = w.messages.filter((m) => m.t < 1);
+  for (const gate of w.gates) {
+    if (gate.open || w.foes.some((f) => f.room === gate.room && f.hp > 0)) continue;
+    gate.open = true;
+    for (const s of gate.solids) s.on = false;
+    w.events.push({ type: 'gate', at: { x: (gate.from.x + gate.to.x) / 2, y: (gate.from.y + gate.to.y) / 2 } });
+  }
+  for (const p of w.pickups) {
+    p.age += DT;
+    if (hero.sardines >= pocketOf(hero) || dist(p.at, hero.at) > 0.9) continue;
+    p.age = Infinity;
+    hero.sardines += 1;
+    w.events.push({ type: 'pick', at: { ...p.at }, what: 'sardine' });
+  }
+  w.pickups = w.pickups.filter((p) => p.age < Infinity);
+
+  // Stepping well inside the ring starts the fight, and shuts the way out.
+  const boss = bossOf(w);
+  if (boss && !boss.awake && boss.hp > 0 && inArena(w, hero.at, 2)) {
+    boss.awake = true;
+    boss.mode = 'recover';
+    boss.t = 1.2;
+    boss.heading = angleTo(boss.at, hero.at);
+    const last = w.gates.at(-1);
+    if (last) w.arenaGate = bar(w.terrain, last.from, last.to);
+    w.events.push({ type: 'bossWake', kind: boss.kind as BossKind });
+  }
 }
 
-const nearestDog = (w: World, at: Vec): Dog => w.dogs.reduce((a, b) => (dist(a.pos, at) <= dist(b.pos, at) ? a : b));
-
-/** Moves the whole night on by one sixtieth of a second. */
+/** Moves everything on by one sixtieth of a second. */
 export function step(w: World, input: InputFrame): void {
   w.events.length = 0;
-  if (w.phase !== 'playing') return;
   w.tick += 1;
-  w.time += DT;
-  w.clock = Math.max(0, w.clock - DT);
-
-  stepCat(w, input);
-  stepProps(w);
-
-  for (const lamp of stepLamps(w.lamps, w.grid, w.noises, w.time, w.tick, w.events)) {
-    const heard = lamp.ear.heard!;
-    const last = w.lastReport;
-    if (last && w.time - last.time < LAMP.sameNoise.seconds && dist(last.at, heard.at) < LAMP.sameNoise.metres) continue;
-    w.lastReport = { at: heard.at, time: w.time };
-    const dog = nearestDog(w, heard.at);
-    w.messages.push({ lamp: lamp.id, dog: dog.id, heard, t: 0 });
-    w.events.push({ type: 'lampAlert', lamp: lamp.id, heard, dog: dog.id });
-  }
-  stepMessages(w);
-  for (const dog of w.dogs) if (w.phase === 'playing') stepDog(w, dog);
-
-  for (const noise of w.noises) noise.secondsLeft -= DT;
-  w.noises = w.noises.filter((n) => n.secondsLeft > 0);
-  w.prompt = findPrompt(w);
-
-  if (w.phase === 'playing') {
-    const { home } = w.level;
-    const { pos, carrying, pounce } = w.cat;
-    if (carrying && !pounce && pos.x > home.x && pos.x < home.x + home.w && pos.y > home.y && pos.y < home.y + home.h) {
-      w.phase = 'home';
-      w.events.push({ type: 'home' });
-    } else if (w.clock === 0) {
-      w.phase = 'late';
-      w.events.push({ type: 'late' });
+  if (w.phase === 'down') {
+    w.downFor += DT;
+    if (w.downFor > 1.9) {
+      if (w.hero.lives > 0) rise(w);
+      else w.phase = 'over';
     }
+    return;
   }
-  recordStep(w);
+  if (w.phase !== 'playing') return;
+  w.time += DT;
+  w.deeds.seconds = w.time;
+
+  stepHero(w, input);
+  for (const foe of w.foes) if (foe.hp > 0) (isBoss(foe) ? stepBoss : stepFoe)(w, foe);
+  spreadOut(w);
+  stepShots(w);
+  stepZones(w);
+  w.foes = w.foes.filter((f) => f.hp > 0 || isBoss(f));
+  if (w.phase !== 'playing') return;
+  stepPlaces(w);
+  w.prompt = findPrompt(w);
+  if (input.use && w.prompt) use(w, w.prompt);
+}
+
+const BOON_IDS: BoonId[] = ['claws', 'fur', 'zoomies', 'grudge', 'snack', 'static', 'arms', 'finish', 'feet'];
+const ONCE: BoonId[] = ['feet'];
+
+/** Three different gifts to choose from. */
+export function offerGifts(w: World): BoonId[] {
+  const pool = BOON_IDS.filter((b) => !(ONCE.includes(b) && w.hero.boons[b] > 0) && w.hero.boons[b] < 4);
+  const out: BoonId[] = [];
+  while (out.length < 3) out.push(pool.splice(Math.floor(w.random() * pool.length), 1)[0]!);
+  return out;
+}
+
+export function takeGift(w: World, boon: BoonId): void {
+  const { hero } = w;
+  hero.boons[boon] += 1;
+  w.gifts -= 1;
+  if (boon === 'fur') {
+    hero.maxHp = maxHpOf(hero);
+    hero.hp = Math.min(hero.maxHp, hero.hp + 25);
+  }
+  if (boon === 'snack') hero.sardines = Math.min(pocketOf(hero), hero.sardines + 1);
+}
+
+export function saveOf(hero: Hero): HeroSave {
+  const { weapons, weapon, relics, boons, level, xp, lives, sardines } = hero;
+  return structuredClone({ weapons, weapon, relics, boons, level, xp, lives, sardines });
 }

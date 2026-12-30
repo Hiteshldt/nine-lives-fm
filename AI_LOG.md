@@ -159,3 +159,37 @@ Claude Code with Claude Opus 5.6 checked the version Codex left and planned the 
 > do it on my github and vercel pls
 
 Claude Code with Claude Opus 5.6 made the first commit, deployed the game to https://nine-lives-fm.vercel.app and pushed the code to a private GitHub repo. It then played the live site signed out at desktop and phone sizes: ready in about 2 seconds, 719 KB, no errors. Added `vercel.json` so hashed files are cached for a year.
+
+## 30 December 2026 · A new direction: Wrath of Tuna
+
+> its fine, but i want to direction to change, make this more like a rpg game, old times, top down rpg game, with this cat, god of war types, ancient place, sceneray and things, and there this cat will have assets, will fight with diff things, have difficnutly levles and things, and then great visuals effects and thing and make somethign like that, make story absed humour, funny story based game, good visuasl types pls do and upgrade
+
+Claude Code with Claude Opus 5.6 rebuilt the game as a funny action RPG. The stealth game was tagged `stealth-v1` first.
+
+- **Kept apart from God of War on purpose.** The request named it as a flavour. The game uses Greek myth, which anyone may use, and its own gods, monsters, weapons, story and art.
+- **Name.** A web search for "Wrath of Tuna" found no game with that title. This was not a trademark search.
+- **Wrote** the story and its jokes, three realms, combat, seven monsters, three bosses, gear, levels, difficulty, menus, generative music and sound, and new art scripts for all of it.
+- **Reused** the earlier project's drawing tools, light map, lettering font, and Tuna's portrait and small sprite from the Codex pass, now with a helmet and cape.
+- **AI in the game.** Still none. The Chorus's verse and omens use the same checked JSON idea as the old radio bulletins, ready for a model.
+
+### What testing changed
+
+| Found by | Problem | Fix |
+|---|---|---|
+| Scripted fighter | The first version was won in 50 seconds a realm without trying | Tougher monsters, longer bosses, second waves |
+| Scripted fighter | The yarn special paid for itself for ever and killed a boss in 7 seconds | Specials no longer feed the rage bar |
+| Unit test | Two gates could be walked around | The map cuts the ground away beside each gate |
+| Scripted fighter | Flying enemies drifted over the drop, out of reach | They stay above solid ground |
+| Unit test and trace | A big boss pushed over an edge froze the whole game | The edge check fixes its limits before it starts, and 60,000 random positions now test it |
+| Random button-mashing | Double-clicking "Turn the page" skipped a chapter | The second click is ignored |
+| Full run in Chrome | A quick player could leave before a boss's last scene | The exit opens afterwards |
+
+Three scripted runs finished the story in Chrome, on easy, on hard and at phone size. Four random button-mashing sessions then covered 118 minutes of game time with no errors. Nobody has played it by hand yet.
+
+### Assets
+
+| Asset | Tool | Date | Rights |
+|---|---|---|---|
+| Worlds, monsters, bosses, people, scenery, items, title painting, lettering, cover | Scripts in `tools/art`, written by Claude Opus 5.6 in Claude Code | 30 December 2026 | Made for this game |
+| Tuna's portrait, body, tail and scarf, and the base of his small sprite | Scripts in `tools/art`, written by GPT-6 in OpenAI Codex, then changed by Claude Opus 5.6 | 30 December 2026 | Made for this game |
+| Sound and music | `src/audio/sound.ts`, written by Claude Opus 5.6 in Claude Code | 30 December 2026 | Made for this game |

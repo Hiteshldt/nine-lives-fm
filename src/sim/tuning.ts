@@ -1,103 +1,97 @@
-import type { NoiseKind, PropKind, Surface } from './types.ts';
+import type { BossKind, Difficulty, FoeKind, PropKind, WeaponId } from './types.ts';
 
 // Every balance number lives here, so a balance pass means editing one file.
 
 export const DT = 1 / 60;
 
-export const CAT = {
-  radius: 0.3,
-  walk: 3.1,
-  sprint: 6.2,
-  /** Tiles per second gained each second. High, so the cat feels eager rather than floaty. */
-  accel: 46,
-  /** Sprinting with the aerial is a little slower than Gravy, so getting home takes fences rather than legs. */
-  carryingSprint: 5.1,
-  stride: { walk: 0.95, sprint: 1.35 },
-  pounce: { range: 2.7, stretch: 1.1, speed: 9.2, cooldown: 0.22 },
-  reach: { loot: 1.35, box: 1.07, prop: 1.15 },
-  grabSeconds: 1.1,
+export const HERO = {
+  r: 0.34,
+  hp: 100,
+  speed: 4.7,
+  accel: 44,
+  swingSpeed: 0.32,
+  lives: 9,
+  dash: { speed: 12.5, seconds: 0.21, safe: 0.27, cooldown: 0.62 },
+  mercy: 0.75,
+  fury: { max: 100, cost: 50, perHit: 7 },
+  sardines: 3,
+  /** Stand still this long and he falls asleep. Sleeping heals. He is a cat. */
+  napAfter: 3.2,
+  napHeals: 5,
+  xpFor: (level: number): number => 30 + 16 * (level - 1),
 };
 
-/**
- * Loudness at one metre, in decibels. A lamppost needs LAMP.threshold to notice, and sound loses
- * 6 dB each time the distance doubles, so each number is really "how far away can a lamp hear this".
- */
-const STEP_DB: Record<'walk' | 'sprint' | 'land', Record<Surface, number>> = {
-  //        grass     soil      stone     tarmac    cobble    planks    gravel    leaves
-  walk: { grass: 30, soil: 32, stone: 38, tarmac: 38, cobble: 40, planks: 43, gravel: 48, leaves: 52 },
-  sprint: { grass: 51, soil: 51, stone: 57, tarmac: 57, cobble: 58, planks: 59, gravel: 62, leaves: 62 },
-  land: { grass: 47, soil: 47, stone: 52, tarmac: 52, cobble: 53, planks: 55, gravel: 57, leaves: 56 },
-};
-
-const THING_DB: Record<PropKind | 'twang', number> = { pot: 70, gnome: 70, bottles: 73, twang: 80 };
-
-export function loudness(kind: NoiseKind, surface: Surface): number {
-  return kind === 'walk' || kind === 'sprint' || kind === 'land' ? STEP_DB[kind][surface] : THING_DB[kind];
+export interface WeaponStats {
+  /** Damage for each hit of the three-hit combo. */
+  hits: [number, number, number];
+  reach: number;
+  /** Half the width of the swing, in radians. */
+  arc: number;
+  windup: number;
+  recover: number;
+  push: number;
+  lunge: number;
 }
 
-/** Dragging an aerial at speed is not subtle. */
-export const CARRY_SPRINT_DB = 3;
-
-/** How long each noise lasts, in seconds. */
-export const NOISE_SECONDS: Record<NoiseKind, number> = {
-  walk: 0.1,
-  sprint: 0.12,
-  land: 0.16,
-  twang: 0.8,
-  pot: 0.9,
-  gnome: 0.9,
-  bottles: 1.1,
+export const WEAPONS: Record<WeaponId, WeaponStats> = {
+  opener: { hits: [12, 12, 21], reach: 1.75, arc: 1.15, windup: 0.06, recover: 0.17, push: 5, lunge: 4.6 },
+  herring: { hits: [20, 20, 38], reach: 2.0, arc: 1.45, windup: 0.17, recover: 0.3, push: 11, lunge: 3.4 },
+  yarn: { hits: [11, 11, 10], reach: 5.6, arc: 0, windup: 0.07, recover: 0.24, push: 3, lunge: 0 },
+  fork: { hits: [15, 15, 27], reach: 2.8, arc: 0.42, windup: 0.09, recover: 0.2, push: 6, lunge: 6 },
 };
 
-export const SOUND = {
-  ambient: 30,
-  /** Lost each time a sound has to get past a building, or a fence. */
-  wallDb: 10,
-  fenceDb: 3,
-  maxMuffle: 24,
-};
-
-export interface EarTuning {
-  threshold: number;
-  /** Suspicion gained per second just over the threshold, plus more for each decibel above it. */
-  gain: number;
-  gainPerDb: number;
-  decay: number;
-  /** How fast the meter falls after a peak, in dB per second. */
-  release: number;
+export interface FoeStats {
+  hp: number;
+  r: number;
+  speed: number;
+  damage: number;
+  /** The warning before it hits. This is the player's time to react. */
+  windup: number;
+  recover: number;
+  /** How close it gets before it tries something. */
+  range: number;
+  xp: number;
+  flies?: boolean;
+  /** Can't be knocked out of an attack. */
+  steady?: boolean;
 }
 
-export const LAMP = {
-  ear: { threshold: 42, gain: 0.95, gainPerDb: 0.13, decay: 0.55, release: 45 } satisfies EarTuning,
-  lightRadius: 4.4,
-  alertSeconds: 3.2,
-  /** Two lampposts hearing the same thing send one message, not two. */
-  sameNoise: { seconds: 1.6, metres: 3 },
-  /** Time for the message to reach the dog. */
-  messageSeconds: 0.7,
-  historyHz: 12,
-  historyLength: 72,
+export const FOES: Record<FoeKind, FoeStats> = {
+  pot: { hp: 46, r: 0.42, speed: 5.2, damage: 14, windup: 0.5, recover: 0.5, range: 7, xp: 8 },
+  snake: { hp: 30, r: 0.3, speed: 4.1, damage: 11, windup: 0.32, recover: 0.6, range: 2, xp: 6 },
+  bones: { hp: 76, r: 0.38, speed: 2.7, damage: 19, windup: 0.5, recover: 0.6, range: 2.1, xp: 12 },
+  shade: { hp: 62, r: 0.38, speed: 2.4, damage: 16, windup: 0.6, recover: 0.9, range: 7.5, xp: 12, flies: true },
+  harpy: { hp: 74, r: 0.42, speed: 4.4, damage: 19, windup: 0.45, recover: 0.8, range: 5.5, xp: 13, flies: true },
+  cherub: { hp: 52, r: 0.34, speed: 3.2, damage: 13, windup: 0.65, recover: 1, range: 8, xp: 12, flies: true },
+  statue: { hp: 210, r: 0.6, speed: 1.7, damage: 32, windup: 0.9, recover: 1.2, range: 2.4, xp: 26, steady: true },
 };
 
-export const DOG = {
-  radius: 0.36,
-  ear: { threshold: 40, gain: 1.3, gainPerDb: 0.16, decay: 0.8, release: 45 } satisfies EarTuning,
-  speed: { patrol: 2.3, search: 2.7, investigate: 3.9, chase: 5.6 },
-  accel: 16,
-  turn: { calm: 4.2, chase: 10 },
-  view: { range: 6.6, half: 0.56 },
-  chaseView: { range: 9.5, half: 1.0 },
-  /** He notices anything this close, whichever way he's facing. */
-  nose: 1.15,
-  catchRange: 0.78,
-  /** The bark before he runs. This is the player's head start. */
-  startle: 0.42,
-  /** Seconds he can still guess where you went after losing sight of you. */
-  hunch: 0.45,
-  sniffSeconds: 1.15,
-  /** Further than this and he'd rather go and guard the thing you're after. */
-  tooFar: 18,
-  guardSeconds: 11,
+export const BOSSES: Record<BossKind, { hp: number; r: number; speed: number; xp: number }> = {
+  terry: { hp: 1500, r: 0.95, speed: 2.4, xp: 60 },
+  gravy: { hp: 2500, r: 1.15, speed: 2.8, xp: 80 },
+  bronton: { hp: 3900, r: 1.2, speed: 1.6, xp: 100 },
 };
 
-export const PROP = { wobbleSeconds: 1.5 };
+export interface DifficultyStats {
+  foeHp: number;
+  foeDamage: number;
+  /** Stretches or shrinks every warning. */
+  warning: number;
+  /** How many small foes may attack at the same moment. The rest wait their turn. */
+  attackers: number;
+  sardineHeals: number;
+  xp: number;
+}
+
+export const DIFFICULTY: Record<Difficulty, DifficultyStats> = {
+  house: { foeHp: 0.7, foeDamage: 0.55, warning: 1.3, attackers: 2, sardineHeals: 60, xp: 1.15 },
+  alley: { foeHp: 1, foeDamage: 1, warning: 1, attackers: 3, sardineHeals: 45, xp: 1 },
+  lion: { foeHp: 1.25, foeDamage: 1.45, warning: 0.8, attackers: 5, sardineHeals: 35, xp: 1 },
+};
+
+/** Footprints of scenery. Zero means you can walk through it. */
+export const PROP_R: Record<PropKind, number> = {
+  column: 0.46, stump: 0.44, olive: 0.42, cypress: 0.36, rock: 0.5, brazier: 0.34, bust: 0.4, altar: 0.9, temple: 0,
+  spike: 0.42, skulls: 0.44, mushroom: 0.3, crystal: 0.42, deadtree: 0.36, coffin: 0.5,
+  goldcolumn: 0.46, harp: 0.5, cloudbush: 0.4, orb: 0.36, slipper: 0.9, bed: 0, lamp: 0.5,
+};

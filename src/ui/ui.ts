@@ -1,361 +1,326 @@
-import { JOB, STYLES, TIPS, type TipName } from '../content/copy.ts';
-import type { Bulletin } from '../shared/bulletin.ts';
-import type { Prompt } from '../sim/cat.ts';
-import type { NightLog } from '../sim/nightLog.ts';
-import type { Rating } from '../sim/rating.ts';
-import type { World } from '../sim/world.ts';
+import { BOON_TEXT, DIFFICULTY_TEXT, RELIC_TEXT, WEAPON_TEXT } from '../content/gear.ts';
+import { BOSS_SCENES, NAMES, REALM_NAMES, type Line, type Speaker } from '../content/story.ts';
+import type { Verse } from '../shared/verse.ts';
+import { pocketOf, type Hero } from '../sim/hero.ts';
+import { HERO } from '../sim/tuning.ts';
+import type { BoonId, BossKind, Difficulty, RealmId, RelicId, WeaponId } from '../sim/types.ts';
+import type { Foe, Prompt, World } from '../sim/world.ts';
 import { button, clockText, el, setText } from './dom.ts';
-import { Hushnet } from './hushnet.ts';
-import { Rooftop } from './rooftop.ts';
 import { icon } from './icons.ts';
+import { TitleScene } from './titleScene.ts';
 
-const VERBS: Record<Prompt['do'], string> = { grab: 'Steal aerial', hide: 'Hide in box', leave: 'Leave box', knock: 'Knock over' };
-const LIVES = 9;
+const VERBS: Record<Prompt['do'], string> = { open: 'open', talk: 'talk', scratch: 'scratch', leave: 'onwards' };
+const DIFFICULTIES: Difficulty[] = ['house', 'alley', 'lion'];
 
-export interface LostReport {
-  reason: 'caught' | 'late';
-  steps: string[];
-  advice: string;
-  livesLeft: number;
+export interface Totals {
+  seconds: number;
+  felled: number;
+  deaths: number;
+  vases: number;
 }
 
-export interface WonReport {
-  bulletin: Bulletin;
-  log: NightLog;
-  rating: Rating;
-  best: number;
-  isBest: boolean;
-}
-
-/** Everything drawn with HTML: the dashboard, captions, menus. It shows what it's told and reports button presses. */
+/** Everything drawn with HTML: bars, speech, menus. It shows what it's told and reports button presses. */
 export class Ui {
-  readonly hushnet = new Hushnet();
-  private readonly rooftop = new Rooftop();
-  private readonly frequency = el(
-    'div',
-    'frequency',
-    el('span', 'meter', ...Array.from({ length: 7 }, () => el('i'))),
-    el('span', '', '99.9'),
-    el('span', 'unit', 'MHz'),
-  );
-  onTitle: () => void = () => {};
   onMute: () => void = () => {};
   onPause: () => void = () => {};
-  onMurmur: (letter: number) => void = () => {};
+  onUse: () => void = () => {};
+  onMurmur: (who: Speaker, letter: number) => void = () => {};
+  onTick: () => void = () => {};
   touch = matchMedia('(pointer: coarse)').matches;
   private readonly root: HTMLElement;
-  private readonly hud: HTMLElement;
-  private readonly clock = el('strong', 'clock-time');
-  private readonly goal = el('p', 'goal');
-  private readonly lives = el('div', 'lives');
-  private readonly muteButton: HTMLButtonElement;
-  private readonly tipBox = el('div', 'tip');
-  private readonly promptBox = el('div', 'prompt');
-  private readonly captions = el('div', 'captions');
   private readonly layer = el('div', 'layer');
-  private tipTimer = 0;
+  private readonly hp = el('i', 'fill');
+  private readonly hpLag = el('i', 'lag');
+  private readonly hpText = el('span', 'bar-text');
+  private readonly rage = el('i', 'fill');
+  private readonly rageBar: HTMLElement;
+  private readonly xp = el('i', 'fill');
+  private readonly level = el('b', 'level');
+  private readonly tin = el('div', 'tin');
+  private readonly lives = el('div', 'lives');
+  private readonly weapon = el('div', 'weapon');
+  private readonly bossBar = el('div', 'boss');
+  private readonly bossFill = el('i', 'fill');
+  private readonly bossName = el('p', 'boss-name');
+  private readonly caption = el('p', 'caption');
+  private readonly banner = el('div', 'banner');
+  private readonly prompt: HTMLButtonElement;
+  private readonly muteButton: HTMLButtonElement;
+  private readonly title = new TitleScene();
+  private captionTimer = 0;
+  private bannerTimer = 0;
   private typing = 0;
+  private advance: (() => void) | null = null;
 
   constructor(root: HTMLElement, touchPad: HTMLElement) {
     this.root = root;
+    this.rageBar = el('div', 'bar rage', this.rage);
     this.muteButton = button('tool', '', () => this.onMute());
-    const pause = button('tool pause', '', () => this.onPause());
-    const full = button('tool full', '', () => {
-      const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-      void change.catch(() => {
-        full.hidden = true;
-      });
-    });
-    const fullState = () => {
-      const active = !!document.fullscreenElement;
-      full.replaceChildren(icon(active ? 'shrink' : 'expand'));
-      full.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Fullscreen');
-      full.hidden = !document.fullscreenEnabled;
-    };
-    fullState();
-    document.addEventListener('fullscreenchange', fullState);
+    const pause = button('tool', '', () => this.onPause());
     pause.append(icon('pause'));
     pause.setAttribute('aria-label', 'Pause');
-    this.hud = el(
-      'div',
-      'hud',
-      el('section', 'tonight', el('p', 'clock', el('span', '', 'ON AIR IN'), this.clock, this.lives), this.goal),
-      this.hushnet.root,
-    );
-    this.captions.setAttribute('aria-live', 'polite');
+    this.prompt = button('prompt', '', () => this.onUse());
+    this.caption.setAttribute('aria-live', 'polite');
+    this.bossBar.append(this.bossName, el('div', 'bar', this.bossFill));
     root.append(
-      this.hud,
-      el('div', 'tools', this.muteButton, full, pause),
-      this.promptBox,
-      el('div', 'words', this.tipBox, this.captions),
-      touchPad,
-      this.layer,
+      el('div', 'hud',
+        el('div', 'vitals', el('div', 'bar hp', this.hpLag, this.hp, this.hpText), this.rageBar, el('div', 'under', this.level, el('div', 'bar xp', this.xp)), el('div', 'pockets', this.tin, this.lives)),
+        this.bossBar,
+        this.weapon,
+      ),
+      el('div', 'tools', this.muteButton, pause),
+      this.prompt, this.caption, this.banner, touchPad, this.layer,
     );
-    root.classList.toggle('is-touch', this.touch);
+    this.follow(this.touch);
     // A laptop with a touchscreen can be used either way, so follow whichever was used last.
-    addEventListener(
-      'pointerdown',
-      (e) => {
-        this.touch = e.pointerType === 'touch';
-        root.classList.toggle('is-touch', this.touch);
-      },
-      { capture: true },
-    );
+    addEventListener('pointerdown', (e) => this.follow(e.pointerType === 'touch'), { capture: true });
+    addEventListener('keydown', () => this.follow(false), { capture: true });
+  }
+
+  private follow(touch: boolean): void {
+    this.touch = touch;
+    this.root.classList.toggle('is-touch', touch);
   }
 
   setMuted(muted: boolean): void {
     this.muteButton.replaceChildren(icon(muted ? 'muted' : 'sound'));
     this.muteButton.setAttribute('aria-label', muted ? 'Turn sound on' : 'Mute');
-    this.muteButton.setAttribute('aria-pressed', String(muted));
-  }
-
-  startNight(world: World, lives: number): void {
-    this.close();
-    this.hushnet.reset(world.lamps);
-    this.captions.replaceChildren();
-    this.showLives(this.lives, lives);
-    this.root.dataset['screen'] = 'play';
-    this.tip(null);
-    this.update(world, null);
-  }
-
-  private showLives(node: HTMLElement, lives: number): void {
-    node.replaceChildren(
-      ...Array.from({ length: LIVES }, (_, i) => {
-        const paw = icon('paw');
-        paw.classList.toggle('spent', i >= lives);
-        return paw;
-      }),
-    );
-    node.setAttribute('role', 'img');
-    node.setAttribute('aria-label', `${lives} of ${LIVES} lives left`);
-  }
-
-  update(world: World, promptAt: { x: number; y: number } | null): void {
-    setText(this.clock, clockText(world.clock));
-    this.clock.classList.toggle('hurry', world.clock < 30);
-    setText(this.goal, world.cat.carrying ? JOB.comeBack : JOB.goThere);
-    this.hushnet.update(world);
-
-    const { prompt } = world;
-    this.promptBox.hidden = !prompt || !promptAt;
-    if (!prompt || !promptAt) return;
-    const key = this.touch ? 'Paw' : 'E';
-    const text = `${key} ${VERBS[prompt.do]}`;
-    if (this.promptBox.dataset['text'] !== text) {
-      this.promptBox.dataset['text'] = text;
-      this.promptBox.replaceChildren(el('kbd', '', key), VERBS[prompt.do]);
-    }
-    this.promptBox.style.transform = `translate(${Math.round(promptAt.x)}px, ${Math.round(promptAt.y)}px) translate(-50%, -100%)`;
-  }
-
-  caption(speaker: string, text: string, seconds = 3.2): void {
-    if (this.captions.lastElementChild?.textContent === speaker + ' ' + text) return;
-    const line = el('p', 'caption', el('b', '', speaker), ' ', text);
-    this.captions.append(line);
-    while (this.captions.childElementCount > 2) this.captions.firstElementChild!.remove();
-    setTimeout(() => line.remove(), seconds * 1000);
-  }
-
-  tip(name: TipName | null, seconds = 7): void {
-    clearTimeout(this.tipTimer);
-    this.tipBox.classList.toggle('shown', name !== null);
-    if (!name) return;
-    setText(this.tipBox, this.touch ? TIPS[name].touch : TIPS[name].keys);
-    this.tipTimer = window.setTimeout(() => this.tipBox.classList.remove('shown'), seconds * 1000);
   }
 
   private open(screen: string, content: HTMLElement, focus?: HTMLElement): void {
     this.close();
     this.root.dataset['screen'] = screen;
     this.layer.replaceChildren(content);
-    this.layer.scrollTop = 0;
-    // So Enter works straight away. Phones don't need it, and it draws a box around the button.
-    if (!this.touch) {
-      focus?.classList.add('initial');
-      focus?.focus({ preventScroll: true });
-      focus?.addEventListener('blur', () => focus.classList.remove('initial'), { once: true });
-    }
+    this.banner.classList.remove('shown');
+    this.caption.classList.remove('shown');
+    if (!this.touch) focus?.focus({ preventScroll: true });
   }
 
-  close(): void {
-    this.rooftop.stop();
+  private close(): void {
     clearInterval(this.typing);
+    this.advance = null;
+    this.title.stop();
     this.layer.replaceChildren();
-    this.promptBox.hidden = true;
+    this.prompt.hidden = true;
   }
 
-  /** Back to the game after a pause. */
-  resume(): void {
+  play(): void {
     this.close();
     this.root.dataset['screen'] = 'play';
   }
 
-  showTitle(onStart: () => void): void {
-    const go = button('big start', 'Start game', onStart);
-    go.prepend(icon('play'));
-    const logo = el('img', 'logo');
-    Object.assign(logo, { src: 'art/logo.png', alt: 'Nine Lives FM', width: 220, height: 132 });
-    const help = button('help', 'How to play', () => {
-      const keys = this.touch
-        ? [
-            ['Stick', 'Walk gently or push far to sprint'],
-            ['Pounce', 'Jump a fence'],
-            ['Paw', 'Hide, knock things over or steal'],
-          ]
-        : [
-            ['WASD / ↑↓←→', 'Walk quietly'],
-            ['Shift', 'Sprint'],
-            ['Space', 'Pounce over fences'],
-            ['E', 'Hide, distract or steal'],
-            ['P / M / R', 'Pause, mute or retry'],
-          ];
-      const back = button('plain', 'Back', () => this.showTitle(onStart));
-      const start = button('big', 'Start game', onStart);
-      this.open(
-        'help',
-        el(
-          'main',
-          'title',
-          this.rooftop.canvas,
-          this.frequency,
-          el(
-            'section',
-            'sheet instructions',
-            el('p', 'eyebrow', 'NIGHT 01 / LANTERN STREET'),
-            el('h2', '', 'Steal the aerial'),
-            el('p', '', 'Find the gold aerial on the red TV in the yard to the right. Bring it back to the boat before airtime.'),
-            el('p', 'advice', 'The lamps report noise to Gravy. Stay out of his beam. The green dots show where a jump will land.'),
-            el('dl', 'keys', ...keys.flatMap(([key, what]) => [el('dt', '', el('kbd', '', key!)), el('dd', '', what!)])),
-            el('div', 'actions', start, back),
-          ),
-        ),
-        start,
-      );
-      this.rooftop.play();
-    });
-    this.open(
-      'title',
-      el('main', 'title', this.rooftop.canvas, this.frequency, el('div', 'menu', el('h1', '', logo), el('div', 'choices', go, help))),
-      go,
-    );
-    this.rooftop.play();
+  /** The key or tap that means "yes, go on". Returns false if nothing was waiting for it. */
+  next(): boolean {
+    if (!this.advance) return false;
+    this.advance();
+    return true;
   }
 
-  dismissHelp(): void {
-    if (this.root.dataset['screen'] === 'help') this.onTitle();
+  // ---- while playing
+
+  update(w: World, promptAt: { x: number; y: number } | null, boss: Foe | null): void {
+    const { hero } = w;
+    this.hp.style.width = `${(100 * hero.hp) / hero.maxHp}%`;
+    this.hpLag.style.width = this.hp.style.width;
+    setText(this.hpText, `${Math.max(0, Math.ceil(hero.hp))}`);
+    this.rage.style.width = `${(100 * hero.fury) / HERO.fury.max}%`;
+    this.rageBar.classList.toggle('ready', hero.fury >= HERO.fury.cost);
+    this.xp.style.width = `${(100 * hero.xp) / HERO.xpFor(hero.level)}%`;
+    setText(this.level, `Level ${hero.level}`);
+    this.root.classList.toggle('low', hero.hp > 0 && hero.hp < hero.maxHp * 0.3);
+    this.pockets(hero);
+
+    this.bossBar.hidden = !boss;
+    if (boss) {
+      this.bossFill.style.width = `${Math.max(0, (100 * boss.hp) / boss.maxHp)}%`;
+      this.bossBar.classList.toggle('stunned', boss.mode === 'stun');
+      setText(this.bossName, BOSS_SCENES[boss.kind as BossKind].title);
+    }
+    const { prompt } = w;
+    this.prompt.hidden = !prompt || !promptAt;
+    if (!prompt || !promptAt) return;
+    const text = `${this.touch ? '' : 'E '}${VERBS[prompt.do]}`;
+    if (this.prompt.dataset['text'] !== text) {
+      this.prompt.dataset['text'] = text;
+      this.prompt.replaceChildren(...(this.touch ? [VERBS[prompt.do]] : [el('kbd', '', 'E'), VERBS[prompt.do]]));
+    }
+    this.prompt.style.transform = `translate(${Math.round(promptAt.x)}px, ${Math.round(promptAt.y)}px) translate(-50%, -100%)`;
   }
 
-  showPause(onResume: () => void, onRestart: () => void): void {
-    const go = button('big', 'Carry on', onResume);
-    this.open(
-      'pause',
-      el(
-        'div',
-        'sheet',
-        el('p', 'eyebrow', 'NIGHT 01 / LANTERN STREET'),
-        el('h2', '', 'Paused'),
-        el('p', '', 'The cat is pretending to be asleep.'),
-        go,
-        button('plain', 'Restart night', onRestart),
-        button('plain', 'Main menu', this.onTitle),
-      ),
-      go,
-    );
+  private pockets(hero: Hero): void {
+    const key = `${hero.sardines}/${pocketOf(hero)}/${hero.lives}/${hero.weapon}/${hero.weapons.length}`;
+    if (this.tin.dataset['key'] === key) return;
+    this.tin.dataset['key'] = key;
+    this.tin.replaceChildren(...Array.from({ length: pocketOf(hero) }, (_, i) => { const fish = this.picture('sardine'); fish.classList.toggle('gone', i >= hero.sardines); return fish; }), el('kbd', '', 'F'));
+    this.tin.setAttribute('aria-label', `${hero.sardines} sardines`);
+    this.lives.replaceChildren(icon('paw'), `x${hero.lives}`);
+    this.lives.setAttribute('aria-label', `${hero.lives} lives`);
+    this.weapon.replaceChildren(this.picture(`w_${hero.weapon}`), el('span', '', WEAPON_TEXT[hero.weapon].name), hero.weapons.length > 1 ? el('kbd', '', 'Q') : '');
   }
 
-  showLost(report: LostReport, onRetry: () => void): void {
-    const over = report.livesLeft === 0;
-    const go = button('big', over ? 'Start over with nine lives' : 'Try again', onRetry);
-    const lives = el('div', 'lives');
-    this.showLives(lives, report.livesLeft);
-    this.open(
-      'lost',
-      el(
-        'div',
-        'sheet',
-        el('p', 'eyebrow', 'NIGHT 01 / LANTERN STREET'),
-        el('h2', '', report.reason === 'late' ? 'Dead air' : over ? 'That was all nine' : 'Caught'),
-        el(
-          'p',
-          '',
-          report.reason === 'late'
-            ? "Three o'clock came and went. Listeners heard eleven minutes of boat."
-            : 'Gravy has you by the scruff. He is being very gentle about it.',
-        ),
-        report.steps.length > 0 && el('h3', '', 'How it happened'),
-        report.steps.length > 0 && el('ol', '', ...report.steps.map((s) => el('li', '', s))),
-        el('p', 'advice', report.advice),
-        lives,
-        el('div', 'actions', go, button('plain', 'Main menu', this.onTitle)),
-      ),
-      go,
-    );
+  private picture(name: string): HTMLImageElement {
+    const image = el('img', 'pic');
+    image.src = `art/${name}.png`;
+    image.alt = '';
+    return image;
   }
 
-  showBroadcast(report: WonReport, onNext: () => void): void {
-    const { bulletin, log, rating } = report;
-    const spokenText = el('p', 'script');
-    spokenText.setAttribute('aria-hidden', 'true');
-    const go = button('big', 'Replay', onNext);
-    const change = bulletin.changes[0]!;
-    const fact = (label: string, value: string): HTMLElement[] => [el('dt', '', label), el('dd', '', value)];
-    const after = el(
-      'div',
-      'after',
-      el(
-        'div',
-        'column',
-        el(
-          'dl',
-          'facts',
-          ...fact('Listeners', `${rating.listeners}${report.isBest ? ' (new best)' : ` (best ${report.best})`}`),
-          ...fact('Home in', clockText(log.seconds)),
-          ...fact('Loudest', log.loudest ? `${Math.round(log.loudest.db)} dB at ${log.loudest.lamp}` : 'not a peep'),
-          ...fact('Lamppost alerts', String(log.lampAlerts.length)),
-          ...fact('Gravy lost you', log.escapes === 0 ? 'never' : log.escapes === 1 ? 'once' : `${log.escapes} times`),
-        ),
-        el('div', 'actions', go, button('plain', 'Main menu', this.onTitle)),
-      ),
-      el(
-        'div',
-        'column',
-        el('p', 'style', el('b', '', STYLES[rating.style].name), ` ${STYLES[rating.style].line}`),
-        el('div', 'paper', el('h3', '', 'On the replay'), el('p', '', change.line)),
-      ),
-    );
+  /** A line from the Chorus while you're busy. */
+  remark(text: string, seconds = 4.2): void {
+    clearTimeout(this.captionTimer);
+    this.caption.replaceChildren(el('b', '', 'Chorus'), ` ${text}`);
+    this.caption.classList.add('shown');
+    this.captionTimer = window.setTimeout(() => this.caption.classList.remove('shown'), seconds * 1000);
+  }
+
+  private announce(className: string, seconds: number, ...content: HTMLElement[]): void {
+    clearTimeout(this.bannerTimer);
+    this.banner.className = `banner shown ${className}`;
+    this.banner.replaceChildren(...content);
+    this.bannerTimer = window.setTimeout(() => this.banner.classList.remove('shown'), seconds * 1000);
+  }
+
+  found(gives: { weapon: WeaponId } | { relic: RelicId }): void {
+    const text = 'weapon' in gives ? WEAPON_TEXT[gives.weapon] : RELIC_TEXT[gives.relic];
+    this.announce('find', 5, this.picture('weapon' in gives ? `w_${gives.weapon}` : `r_${gives.relic}`), el('h2', '', text.name), el('p', '', text.line));
+  }
+
+  arrive(id: RealmId): void {
+    this.announce('realm', 3.6, el('h2', '', REALM_NAMES[id].name), el('p', '', REALM_NAMES[id].line));
+  }
+
+  bossCard(kind: BossKind): void {
+    const [name, rest] = [NAMES[kind].split(',')[0]!, BOSS_SCENES[kind].title];
+    this.announce('foe', 2.6, el('h2', '', name), el('p', '', rest));
+  }
+
+  // ---- talking
+
+  /** Plays a conversation. The world waits. */
+  scene(lines: Line[], done: () => void): void {
+    let at = -1;
+    const plate = el('b', 'plate');
+    const words = el('p', 'words');
+    const spoken = el('p', 'unseen');
+    spoken.setAttribute('aria-live', 'polite');
+    words.setAttribute('aria-hidden', 'true');
+    const figure = el('div', 'figure');
+    const more = el('span', 'more', this.touch ? 'tap' : 'Space');
+    const box = el('div', 'speech', plate, words, spoken, more);
     const skip = button('plain skip', 'Skip', () => finish());
-    const live = el('span', 'live', 'ON AIR');
-    this.open(
-      'broadcast',
-      el(
-        'article',
-        'panel radio',
-        el('header', '', live, el('b', '', '99.9 Nine Lives FM')),
-        el('h2', '', bulletin.headline),
-        el('p', 'unseen', bulletin.script),
-        spokenText,
-        skip,
-        after,
-      ),
-      skip,
-    );
+    const whole = el('div', 'scene', figure, box, skip);
+    this.open('scene', whole);
 
-    let shown = 0;
     const finish = (): void => {
       clearInterval(this.typing);
-      spokenText.textContent = bulletin.script;
-      skip.remove();
-      if (!after.classList.contains('shown')) {
-        after.classList.add('shown');
-        if (!this.touch) go.focus({ preventScroll: true });
-      }
+      this.advance = null;
+      done();
     };
-    this.typing = window.setInterval(() => {
-      shown += 1;
-      spokenText.textContent = bulletin.script.slice(0, shown);
-      if (bulletin.script[shown - 1] === ' ') this.onMurmur(bulletin.script.charCodeAt(shown) || 0);
-      if (shown >= bulletin.script.length) finish();
-    }, 28);
+    let full = '';
+    let shown = 0;
+    const go = (): void => {
+      if (shown < full.length) {
+        shown = full.length;
+        words.textContent = full;
+        return;
+      }
+      at += 1;
+      const line = lines[at];
+      if (!line) {
+        finish();
+        return;
+      }
+      const [who, text, alias] = line;
+      full = text;
+      shown = 0;
+      plate.textContent = alias ?? NAMES[who];
+      spoken.textContent = `${plate.textContent}: ${text}`;
+      whole.dataset['who'] = who;
+      if (figure.dataset['who'] !== who) {
+        figure.dataset['who'] = who;
+        figure.replaceChildren(who === 'tuna' ? el('div', 'tuna-face') : this.picture(`talk_${who}`));
+      }
+      clearInterval(this.typing);
+      this.typing = window.setInterval(() => {
+        if (shown >= full.length) return;
+        shown += 1;
+        words.textContent = full.slice(0, shown);
+        if (shown === 1 || full[shown - 1] === ' ') this.onMurmur(who, full.charCodeAt(shown) || 0);
+      }, 24);
+    };
+    this.advance = go;
+    whole.addEventListener('pointerdown', (e) => { if (!(e.target instanceof HTMLButtonElement)) go(); });
+    go();
+  }
+
+  // ---- menus
+
+  showTitle(o: { difficulty: Difficulty; canContinue: string | null; onStart: (d: Difficulty) => void; onContinue: () => void }): void {
+    let chosen = o.difficulty;
+    const note = el('p', 'note', DIFFICULTY_TEXT[chosen].line);
+    const picks = DIFFICULTIES.map((d) => {
+      const b = button('pick', DIFFICULTY_TEXT[d].name, () => choose(d));
+      b.setAttribute('role', 'radio');
+      return b;
+    });
+    const choose = (d: Difficulty): void => {
+      chosen = d;
+      note.textContent = DIFFICULTY_TEXT[d].line;
+      picks.forEach((b, i) => { b.classList.toggle('on', DIFFICULTIES[i] === d); b.setAttribute('aria-checked', String(DIFFICULTIES[i] === d)); });
+      this.onTick();
+    };
+    const group = el('div', 'picks', ...picks);
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-label', 'Difficulty');
+    const start = button('big', 'Begin the epic', () => o.onStart(chosen));
+    const keys = this.touch ? 'Left thumb walks. Right thumb claws, dodges and rages.' : 'WASD walk, J or click attack, Space dodge, K rage, F eat, Q swap, E talk';
+    const menu = el('main', 'menu', el('h1', 'unseen', 'Wrath of Tuna: an epic about a nap'), el('p', 'tagline', 'The gods stole his sunbeam. He would like it back.'), group, note, el('div', 'actions', start, o.canContinue && button('plain', o.canContinue, o.onContinue)), el('p', 'keys', keys));
+    this.open('title', el('div', 'title', this.title.canvas, menu), start);
+    choose(chosen);
+    this.title.start();
+  }
+
+  showPause(w: World, onResume: () => void, onQuit: () => void): void {
+    const { hero } = w;
+    const go = button('big', 'Carry on', onResume);
+    const thing = (pic: string, name: string, line: string): HTMLElement => el('li', '', this.picture(pic), el('div', '', el('b', '', name), el('p', '', line)));
+    const boons = (Object.entries(hero.boons) as [BoonId, number][]).filter(([, n]) => n > 0).map(([b, n]) => `${BOON_TEXT[b].name}${n > 1 ? ` x${n}` : ''}`);
+    this.open('pause', el('div', 'sheet wide', el('h2', '', 'Paused'), el('p', 'dim', 'The cat is washing. It may be some time.'),
+      el('ul', 'gear', ...hero.weapons.map((id) => thing(`w_${id}`, WEAPON_TEXT[id].name, `${WEAPON_TEXT[id].line} Rage: ${WEAPON_TEXT[id].rage}.`)), ...hero.relics.map((id) => thing(`r_${id}`, RELIC_TEXT[id].name, RELIC_TEXT[id].line))),
+      boons.length > 0 && el('p', 'dim', `Learned: ${boons.join(', ')}.`),
+      el('div', 'actions', go, button('plain', 'Give up and go home', onQuit)),
+    ), go);
+  }
+
+  showGifts(level: number, gifts: BoonId[], owned: Record<BoonId, number>, onPick: (b: BoonId) => void): void {
+    const rows = gifts.map((b, i) => {
+      const node = button('gift', '', () => onPick(b));
+      node.append(el('kbd', '', String(i + 1)), el('div', '', el('b', '', `${BOON_TEXT[b].name}${owned[b] ? ` (${owned[b] + 1})` : ''}`), el('p', '', BOON_TEXT[b].line)));
+      return node;
+    });
+    const sheet = el('div', 'sheet gifts', el('h2', '', `Level ${level}`), el('p', 'dim', 'The Muse offers a gift. He may sniff all three, but he only gets one.'), ...rows);
+    this.open('gifts', sheet, rows[0]);
+    sheet.addEventListener('keydown', (e) => { const row = rows[Number(e.key) - 1]; if (row) row.click(); });
+  }
+
+  showVerse(v: Verse, totals: Totals, next: string, onNext: () => void): void {
+    const go = button('big', next, onNext);
+    this.open('verse', el('div', 'verse', this.picture('talk_chorus'), el('h2', '', v.title), el('p', 'lines', v.verse), this.facts(totals), el('div', 'omens', el('h3', '', 'What comes next'), ...v.omens.map((o) => el('p', '', o.line))), go), go);
+  }
+
+  private facts(t: Totals): HTMLElement {
+    const fact = (label: string, value: string): HTMLElement => el('div', '', el('dt', '', label), el('dd', '', value));
+    return el('dl', 'facts', fact('Time', clockText(t.seconds)), fact('Felled', String(t.felled)), fact('Lives lost', String(t.deaths)), fact('Vases', String(t.vases)));
+  }
+
+  showOver(by: string, onRetry: () => void, onQuit: () => void): void {
+    const go = button('big', 'Again, with nine new ones', onRetry);
+    this.open('over', el('div', 'sheet', el('h2', '', 'That was all nine'), el('p', '', `The last one went to ${by}. The Chorus has put down its instruments.`), el('p', 'dim', 'He keeps everything he had when he walked into this realm.'), el('div', 'actions', go, button('plain', 'Go home', onQuit))), go);
+  }
+
+  showEnding(v: Verse, totals: Totals, difficulty: Difficulty, onHome: () => void): void {
+    const go = button('big', 'Home, to the sunbeam', onHome);
+    const harder = difficulty === 'lion' ? 'There is no harder setting. There is only the sofa.' : `Next time, try ${DIFFICULTY_TEXT[difficulty === 'house' ? 'alley' : 'lion'].name}.`;
+    this.open('ending', el('div', 'verse', el('div', 'tuna-face asleep'), el('h2', '', 'The end, for now. He is asleep.'), el('p', 'lines', v.verse), this.facts(totals), el('p', 'dim', harder), go), go);
   }
 }

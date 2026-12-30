@@ -30,40 +30,9 @@ function eye(p: Ink, x: number, y: number, w: number, blink: boolean) {
   p.line(x - w + 1, y - 7, x - w - 1, y - 8, ink);
 }
 
-function headset(p: Ink) {
-  p.oval(112, 64, 21, 24, ink).oval(112, 63, 19, 22, indigo).oval(115, 62, 17, 22, ink);
-  p.oval(116, 62, 16, 20, shade).oval(117, 61, 15, 19, red).oval(117, 59, 15, 17, cherry);
-  p.oval(117, 55, 14, 13, fire).oval(118, 58, 14, 13, cherry);
-  p.oval(119, 61, 12, 15, shade).oval(119, 60, 11, 14, ink).oval(119, 60, 10, 13, indigo);
-  p.oval(120, 61, 9, 12, '#221739');
-  p.line(108, 46, 112, 43, sun).rect(113, 43, 4, 1, sun).rect(130, 58, 2, 7, fire);
-  // A paw stamped into the ear cup.
-  p.oval(120, 64, 4, 3, sun).oval(120, 62, 2, 2, sun);
-  for (const [x, y] of [
-    [115, 60],
-    [118, 56],
-    [122, 56],
-    [125, 59],
-  ] as const)
-    p.oval(x, y, 1.2, 1.6, sun);
-  p.rect(109, 37, 10, 7, ink).rect(110, 38, 8, 4, blue).rect(111, 39, 4, 3, rim);
-  p.rect(108, 81, 6, 7, ink).rect(109, 82, 2, 4, rim);
-}
-
-/** Two cels share the same pose, so the blink doesn't disturb the headphone cable. */
+/** Two cels share the same pose: eyes open and eyes shut. */
 export function portrait(blink: boolean): Ink {
   const p = new Ink(146, 109);
-  p.oval(22, 58, 16, 19, ink).oval(22, 58, 14, 17, red).oval(22, 56, 14, 15, fire).oval(22, 58, 13, 15, cherry);
-  // Band behind the ears.
-  for (const [c, r] of [
-    [ink, 6],
-    [red, 4.5],
-    [cherry, 3.5],
-    [fire, 1.5],
-  ] as const) {
-    p.curve(c, r, [24, 47], [29, -1], [108, -6], [114, 49]);
-  }
-  p.curve(sun, 1, [39, 18], [55, 2], [90, 5], [103, 19]);
   p.oval(63, 23, 21, 6, ink);
   // Far ear and silhouette.
   p.shape(ink, [17, 51], [15, 8], [18, 4], [23, 4], [51, 24], [72, 21], [101, 6], [106, 8], [110, 48], [115, 70], [91, 91], [34, 87]);
@@ -134,7 +103,6 @@ export function portrait(blink: boolean): Ink {
   p.line(39, 71, 42, 70, ink).line(46, 71, 50, 70, ink);
   p.line(16, 64, 1, 60, ink).line(18, 69, 3, 71, ink);
   p.line(80, 68, 100, 64, rose).line(81, 71, 99, 74, rose).line(79, 75, 93, 82, rose);
-  headset(p);
   return p.outline(ink);
 }
 
@@ -205,5 +173,48 @@ export function tail(t: number): Ink {
     p.curve(c, r, [84, 43 + dy], [84, 24 + dy], [tip[0] + 10, tip[1] + dy - 5], [tip[0], tip[1] + dy]);
   }
   p.oval(tip[0], tip[1], 9, 9, rose).oval(tip[0] - 2, tip[1] - 2, 7, 7, cream);
+  return p;
+}
+
+/** Tuna's face with the helmet on. The helmet is a soup bowl. The crest was a brush. */
+export function hero(blink: boolean): Ink {
+  const p = new Ink(150, 152);
+  const q = new Ink(150, 152);
+  const [dark, bronze, shine, pale] = ['#8a4a1e', '#d08a32', '#ffca5c', '#fff2b0'];
+  // Crest behind everything, swept back
+  const crest = (c: string, d: number): void => { q.shape(c, [40 - d, 46 + d], [34 - d, 26], [44 - d, 8 - d], [68, 0 - d], [96 + d, 6 - d], [116 + d, 26], [122 + d, 52 + d], [108, 40], [92, 28], [70, 24], [54, 30], [48, 46 + d]); };
+  crest(ink, 2);
+  crest(red, 0);
+  q.shape(cherry, [42, 42], [38, 26], [47, 11], [68, 4], [94, 9], [111, 27], [114, 42], [98, 26], [72, 18], [54, 24]).shape(fire, [44, 24], [50, 13], [68, 6], [90, 10], [100, 18], [84, 13], [66, 11], [52, 18]);
+  for (let k = 0; k < 9; k++) q.line(50 + k * 7, 25 - Math.sin(k / 3) * 6, 47 + k * 8, 8 + Math.abs(k - 3) * 2, shade);
+  p.blit(q, 0, 13).blit(portrait(blink), 0, 43);
+  // Bowl between the ears, with a nose guard
+  p.shape(ink, [38, 70], [42, 50], [54, 38], [74, 37], [88, 47], [94, 68], [78, 73], [56, 74]);
+  p.shape(bronze, [41, 68], [45, 51], [55, 41], [73, 40], [85, 49], [91, 66], [77, 70], [56, 71]).shape(shine, [45, 62], [49, 51], [58, 43], [68, 42], [58, 50], [53, 66]).shape(pale, [50, 55], [54, 48], [60, 45], [56, 53]).shape(dark, [75, 41], [85, 49], [91, 66], [80, 69], [80, 54]);
+  p.shape(ink, [37, 68], [93, 65], [95, 74], [38, 77]).shape(shine, [39, 70], [92, 67], [93, 72], [40, 75]).shape(dark, [40, 74], [93, 71], [93, 73], [40, 76]);
+  p.shape(ink, [43, 74], [54, 74], [52, 93], [47, 96]).shape(bronze, [45, 75], [52, 75], [50, 91], [48, 93]).shape(shine, [45, 75], [48, 75], [48, 90]);
+  for (const x of [50, 62, 74, 84]) p.oval(x, 71, 1.4, 1.4, dark).set(x - 1, 70, pale);
+  return p;
+}
+
+/** The Chorus: three masks who have seen every tragedy going and would like you to know it. */
+export function chorus(): Ink {
+  const p = new Ink(150, 104);
+  const mask = (x: number, y: number, face: string, lo: string, hi: string, mood: 'sad' | 'glad' | 'bored'): void => {
+    p.shape(ink, [x - 25, y - 30], [x, y - 36], [x + 25, y - 30], [x + 26, y + 4], [x + 13, y + 32], [x, y + 38], [x - 13, y + 32], [x - 26, y + 4]);
+    p.shape(lo, [x - 22, y - 28], [x, y - 33], [x + 22, y - 28], [x + 23, y + 3], [x + 11, y + 30], [x, y + 35], [x - 11, y + 30], [x - 23, y + 3]).shape(face, [x - 22, y - 28], [x, y - 33], [x + 16, y - 29], [x + 16, y + 3], [x + 6, y + 28], [x - 2, y + 33], [x - 12, y + 28], [x - 23, y + 3]).shape(hi, [x - 19, y - 25], [x - 2, y - 30], [x - 6, y - 14], [x - 17, y - 10]);
+    const tilt = mood === 'sad' ? 4 : mood === 'glad' ? -3 : 0;
+    for (const s of [-1, 1]) {
+      p.shape(ink, [x + s * 4, y - 8 - tilt], [x + s * 18, y - 9 + tilt], [x + s * 16, y - 1 + tilt], [x + s * 6, y - 1]);
+      p.curve(lo, 1.4, [x + s * 4, y - 15 - tilt], [x + s * 9, y - 18 - tilt], [x + s * 14, y - 17 + tilt], [x + s * 19, y - 13 + tilt]);
+    }
+    p.shape(lo, [x - 2, y - 4], [x + 3, y - 4], [x + 5, y + 7], [x - 4, y + 7]);
+    if (mood === 'sad') p.shape(ink, [x - 13, y + 23], [x - 9, y + 13], [x, y + 10], [x + 9, y + 13], [x + 13, y + 23], [x + 5, y + 17], [x - 5, y + 17]);
+    if (mood === 'glad') p.shape(ink, [x - 14, y + 10], [x + 14, y + 10], [x + 9, y + 21], [x, y + 25], [x - 9, y + 21]);
+    if (mood === 'bored') p.rect(x - 10, y + 15, 20, 4, ink);
+  };
+  mask(34, 52, '#7fb4e0', '#4a78b8', '#b8dcf4', 'sad');
+  mask(116, 52, '#f2b48c', '#c97a5c', '#ffd8ba', 'bored');
+  mask(75, 58, '#f6d878', '#cf9a3c', '#fff2b8', 'glad');
   return p;
 }

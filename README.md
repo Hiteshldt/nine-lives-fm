@@ -1,14 +1,15 @@
-# Nine Lives FM
+# Wrath of Tuna
 
-![Tuna and a pocket radio above Lantern Street](docs/cover.png)
-
-You are a stray cat running a pirate radio station from a boat in a car park. The lampposts are listening. Steal a part, get back, go on air.
-
-A top-down stealth game for the browser, made for the [Ultimate AI Game Hackathon](https://starfieldlabs.ai/ai-hackathons/ultimate-ai-game-hackathon).
+**An epic about a nap.** The gods stole a cat's sunbeam. He would like it back.
 
 **[Play it in your browser](https://nine-lives-fm.vercel.app)**. Free, no login.
 
-**Status: early version.** One night of five is playable. See [what isn't done](#what-isnt-done-yet).
+A funny top-down action RPG, made for the [Ultimate AI Game Hackathon](https://starfieldlabs.ai/ai-hackathons/ultimate-ai-game-hackathon). Tuna, a temple cat, fights through the ruins of his home, the underworld and the mountain of the gods. He is narrated the whole way by a Greek chorus that has opinions.
+
+- Three realms, seven kinds of monster and three bosses, each with a way of making a fool of itself
+- Four weapons, from a letter opener to the Herring of Truth, four relics and nine gifts to learn
+- Three difficulties: House cat, Alley cat, and Lion, technically
+- Nine lives. If you stop moving he falls asleep, and that heals him
 
 ## Run it
 
@@ -24,88 +25,79 @@ npm run dev        # then open the address it prints
 | `npm run dev -- --host` | Also prints an address you can open on a phone on the same Wi-Fi |
 | `npm test` | Runs the tests |
 | `npm run build` | Type-checks and builds into `dist` |
-| `npm run preview` | Serves the build |
-| `npm run art` | Rebuilds the game art in `public/art` and the cover and sprite preview in `docs` |
+| `npm run art` | Redraws every picture into `public/art` |
 
 No account, API key or network service is needed to play.
 
 ## How to play
 
-| | Keyboard | Touch |
+| | Keyboard and mouse | Touch |
 |---|---|---|
-| Walk | WASD or arrows | Push the stick |
-| Sprint (loud) | Shift | Push the stick into its outer ring |
-| Pounce over fences | Space | Pounce |
-| Hide, push, steal | E | Paw |
-| Restart, pause, mute | R, P, M | Buttons |
+| Walk | WASD or arrows | Left thumb |
+| Attack | J, or click towards something | Claw |
+| Dodge | Space | Dodge |
+| Rage (when the bar is half full) | K, or right-click | Rage |
+| Eat a sardine | F | Eat |
+| Change weapon | Q | Swap |
+| Talk, open, scratch | E | Tap the label |
+| Pause, mute | P, M | Buttons |
 
-Press **Start game** or Enter. Adding `?play` to the URL opens the dock directly and holds the clock until your first move.
-
-Follow the gold chevrons to the right. Take the street or face a hedge or fence and look for a green landing ring before you jump. Boxes with paw prints are hiding spots. Keep clear of Gravy’s torch beam. At Volta & Sons, press E near the gold aerial on the red TV and stand still until the bar fills. The chevrons point back to the boat once you have the aerial.
-
-![Tuna hiding and walking, Gravy on patrol, and the gold aerial on its TV](docs/cast.png)
-
-When you sprint, a ring shows how far the noise carries. If it reaches a lamppost for long enough, the lamppost messages Gravy, the night dog. The HUSHNET display shows what each lamppost hears and what Gravy is doing about it. If he catches you, the game tells you which noise gave you away.
+Everything warns you before it hits. A dodge goes straight through an attack. Scratching posts heal you, fill your tin and save your place.
 
 ## How it's built
 
 TypeScript, Phaser 4 and Vite. The rules know nothing about the screen.
 
 ```
- keys, touch ──> src/input ──> InputFrame
-                                   │
-                                   v
-              src/sim   the rules: 60 steps a second, no Phaser, no DOM
-                                   │
-                                   v
-                      a World, plus a list of events
-                                   │
-          ┌───────────────┬────────┴───────┬───────────────┐
-          v               v                v               v
-      src/game         src/ui          src/audio      sim/nightLog
-   Phaser: street,  HTML: dashboard,   sounds       what happened, for
-   light, effects   captions, menus                 the radio bulletin
+ keys, mouse, touch ──> src/input ──> InputFrame
+                                          │
+                                          v
+                 src/sim   the rules: 60 steps a second, no Phaser, no DOM
+                                          │
+                                          v
+                             a World, plus a list of events
+                                          │
+             ┌──────────────┬─────────────┴──┬────────────────┐
+             v              v                v                v
+         src/game        src/ui          src/audio        sim/deeds
+      Phaser: worlds,  HTML: speech,   sound and       what you did, for
+      light, effects   bars, menus     music            the Chorus
 ```
 
-`src/session.ts` connects these and runs the night from title to broadcast.
+`src/session.ts` connects these and runs the story from title to ending.
 
-**Noise** ([src/sim/noise.ts](src/sim/noise.ts), [src/sim/ear.ts](src/sim/ear.ts)). Every surface has a loudness in decibels. Sound loses 6 dB each time the distance doubles, 10 dB for a building in the way and 3 dB for a fence. Lampposts and Gravy use the same listening code with different settings. The ring on screen is computed from the same maths, and a test checks that it agrees with the lampposts at over 3,000 points on the map.
+**Fights** ([src/sim](src/sim)). Combos, dodges, seven monster behaviours and three bosses are plain functions over plain data. Every number is in [tuning.ts](src/sim/tuning.ts). The same seed and the same buttons always give the same fight.
 
-**Movement** ([src/sim/grid.ts](src/sim/grid.ts), [src/sim/cat.ts](src/sim/cat.ts)). Walls, fences and the TV stacks use the tile map. Street furniture uses circles and rounded segments shared by the walking, pouncing and dog pathfinding code. Characters and scenery draw in order of their positions on the ground. The [obstacle tests](tests/obstacles.test.ts) cover the sign, the garden props, hiding, landing and the dock path.
+**The Chorus** ([src/shared/verse.ts](src/shared/verse.ts)). After each realm the Chorus sings about what you really did and names omens that change the next one: more enemies, fog, harder hits, extra fish or faster learning. A verse is strict JSON checked against a schema and a fixed list of omens. Anything unexpected is refused. Today a hand-written version goes through that check, so an AI writer can be added without the game having to trust it.
 
-**Gravy** ([src/sim/dog.ts](src/sim/dog.ts)). He patrols, stares, investigates, chases, searches and guards. His torch beam is drawn from the same ray casting he sees with, so the lit area is exactly what he can see. He remembers why he's after you, and the "How it happened" list reads that back.
+**Worlds** ([src/content/realms.ts](src/content/realms.ts), [tools/art/ground.ts](tools/art/ground.ts)). Each realm is a short script of ovals and roads. The rules use it as a map, and the art script paints one large picture from the same data.
 
-**Bulletins** ([src/shared/bulletin.ts](src/shared/bulletin.ts)). After each night the host reads the news and announces a change for tomorrow. Bulletins are strict JSON checked against a schema and a list of allowed changes. Anything unexpected is refused. The hand-written bulletin goes through the same check that AI ones will.
+**Art** ([tools/art](tools/art)). Every picture is drawn by code. There are no image files that didn't come from a script in this repo.
 
-**Light** ([src/game/lighting.ts](src/game/lighting.ts)). A small light map at game-pixel size is multiplied over the street.
-
-**Art** ([tools/art](tools/art)). The TypeScript art generator draws the characters, handmade lettering, scenery and light textures. Phaser uses a packed sprite atlas, tiles and a transparent street layer. [Street lighting](src/game/streetLights.ts) adds reflected shop lights, hanging lanterns and drifting petals. Decorative lanterns have no sensors.
-
-**Opening** ([src/ui/rooftop.ts](src/ui/rooftop.ts)). A low-resolution canvas layers the skyline, rooftop, receiver and animated character. It reframes the scene for portrait screens and respects reduced motion. The simulation starts when you press play. The opening stops animating when it leaves the screen.
-
-**Balance** ([src/sim/tuning.ts](src/sim/tuning.ts), [tools/bot](tools/bot)). All the numbers are in one file. Scripted players try each route from 45 starting moments, and the tests fail if sprinting everywhere works as well as being quiet.
+**Balance** ([tools/bot](tools/bot)). A scripted player with adjustable reflexes explores, fights and dodges through the whole story. The tests fail if the easy setting can't be finished with slow reactions, or if any monster strikes without a warning.
 
 ## How AI was used
 
 | Tool | Model | What it did |
 |---|---|---|
-| Claude Code (VS Code extension) | Claude Opus 5.6 | Read the event rules, planned, wrote the code, the scripts that draw the art, the placeholder sounds, the text and the tests, and play-tested in Chrome |
-| OpenAI Codex | GPT-6 | Reviewed the brief and event, drew the title and gameplay art in TypeScript, animated the characters, built the lighting, interface and jump guidance, fixed collisions and drawing order, added sprite and movement tests and played the game in the browser |
+| Claude Code (VS Code extension) | Claude Opus 5.6 | Wrote this version: design, story, code, the scripts that draw the art, sound and music code, tests, and play-testing in Chrome |
+| OpenAI Codex | GPT-6 | Redrew the earlier radio game. Tuna's portrait, body, tail and scarf, and the small cat he's based on, come from that work |
 
-Hitesh Gupta wrote the brief and directed the visual redesign. The original brief covers the idea, the rules, the look and the limits. [AI_LOG.md](AI_LOG.md) has the prompts and what came of them, starting with the first.
+Hitesh Gupta wrote the original brief and chose the direction: an ancient, funny, story-based RPG about this cat, with gear, difficulty levels and strong visuals. [AI_LOG.md](AI_LOG.md) has the prompts and what came of them, starting with the first.
 
-No AI runs inside the game yet. That's the next stage.
+No AI runs inside the game yet.
 
 ## Credits
 
-The game is new and made for this event. It uses no code or art from earlier projects or other games. All sprites and sounds come from the code in this repo.
+The game is new and made for this event. Greek myth is the inspiration. The characters, story, art, maps, sound and music are our own, and nothing is taken from any other game.
+
+It began as *Nine Lives FM*, a stealth game about the same cat, which is kept under the tag `stealth-v1`.
 
 Built with [Phaser](https://phaser.io) (MIT), [Zod](https://zod.dev) (MIT), [Vite](https://vite.dev) (MIT) and [Vitest](https://vitest.dev) (MIT). The font is [Departure Mono](https://departuremono.com) by Helena Zhang (SIL Open Font License 1.1).
 
 ## What isn't done yet
 
-- Nights 2 to 5. Winning replays night 1 with the announced change.
-- AI bulletins and the server function. There is one hand-written bulletin.
-- Three of the four kinds of change. Only "broken sensor" affects the game.
-- Final sound. There is no music or recorded voice, only placeholder effects.
-- Hardware testing on phones and tablets. The responsive layouts have been checked in a desktop browser at phone, tablet and desktop viewport sizes.
+- An AI writer for the Chorus. The verses are hand-written templates filled with facts about your run.
+- Recorded voices and music. All sound is made in the browser with simple waves.
+- Testing on real phones, and in browsers other than Chrome.
+- Difficulty tuned by people. So far only scripted players have finished it.

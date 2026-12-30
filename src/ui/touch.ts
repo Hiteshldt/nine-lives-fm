@@ -1,41 +1,34 @@
-import type { Controls } from '../input/controls.ts';
+import type { Button, Controls } from '../input/controls.ts';
 import { el } from './dom.ts';
-import { icon } from './icons.ts';
+import { icon, type IconName } from './icons.ts';
 
-const REACH = 56;
-const SPRINT_AT = 0.74;
+const REACH = 54;
 
-/** A stick that appears under your left thumb, and two buttons for the right. Push the stick into its outer ring to sprint. */
+/** A stick that appears under your left thumb, and buttons for the right. */
 export function touchPad(controls: Controls): HTMLElement {
   const knob = el('div', 'stick-knob');
-  const base = el('div', 'stick', el('div', 'stick-walk'), knob);
+  const base = el('div', 'stick', knob);
   const zone = el('div', 'stick-zone', base);
   let finger: number | null = null;
   let origin = { x: 0, y: 0 };
 
   const move = (e: PointerEvent): void => {
-    const dx = e.clientX - origin.x;
-    const dy = e.clientY - origin.y;
+    const [dx, dy] = [e.clientX - origin.x, e.clientY - origin.y];
     const length = Math.hypot(dx, dy);
     const push = Math.min(1, length / REACH);
     const k = length > 0 ? (push * REACH) / length : 0;
     knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
-    const sprint = push >= SPRINT_AT;
-    base.classList.toggle('sprinting', sprint);
-    const strength = push < 0.16 ? 0 : sprint ? 1 : 0.45 + (push / SPRINT_AT) * 0.55;
-    Object.assign(
-      controls.stick,
-      length > 0 ? { x: (dx / length) * strength, y: (dy / length) * strength, sprint } : { x: 0, y: 0, sprint: false },
-    );
+    const strength = push < 0.18 ? 0 : Math.min(1, 0.4 + push * 0.8);
+    Object.assign(controls.stick, length > 0 ? { x: (dx / length) * strength, y: (dy / length) * strength } : { x: 0, y: 0 });
   };
   const end = (e?: PointerEvent): void => {
     if (finger === null || (e && e.pointerId !== finger)) return;
+    finger = null;
     base.style.left = '';
     base.style.top = '';
-    finger = null;
-    base.classList.remove('held', 'sprinting');
+    base.classList.remove('held');
     knob.style.transform = '';
-    Object.assign(controls.stick, { x: 0, y: 0, sprint: false });
+    Object.assign(controls.stick, { x: 0, y: 0 });
   };
   zone.addEventListener('pointerdown', (e) => {
     if (finger !== null) return;
@@ -49,27 +42,25 @@ export function touchPad(controls: Controls): HTMLElement {
     base.classList.add('held');
     move(e);
   });
-  zone.addEventListener('pointermove', (e) => {
-    if (e.pointerId === finger) move(e);
-  });
-  zone.addEventListener('pointerup', end);
-  zone.addEventListener('pointercancel', end);
-  zone.addEventListener('lostpointercapture', end);
+  zone.addEventListener('pointermove', (e) => { if (e.pointerId === finger) move(e); });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) zone.addEventListener(type, end);
   controls.onRelease = end;
 
-  const pad = (name: 'pounce' | 'paw', label: string): HTMLElement => {
-    const node = el('button', `pad pad-${name}`, icon(name), el('span', '', label));
+  const pad = (name: Button, picture: IconName, label: string): HTMLElement => {
+    const node = el('button', `pad pad-${name}`, icon(picture), el('span', '', label));
     node.type = 'button';
+    let repeat = 0;
     node.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      controls.mouse.used = false;
       controls.press(name);
       node.classList.add('down');
+      if (name === 'attack') repeat = window.setInterval(() => controls.press('attack'), 90);
     });
-    for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const)
-      node.addEventListener(type, () => node.classList.remove('down'));
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const) node.addEventListener(type, () => { node.classList.remove('down'); clearInterval(repeat); });
     return node;
   };
-  const root = el('div', 'touch', zone, pad('paw', 'Paw'), pad('pounce', 'Pounce'));
+  const root = el('div', 'touch', zone, pad('attack', 'claw', 'Claw'), pad('dash', 'dash', 'Dodge'), pad('power', 'rage', 'Rage'), pad('eat', 'fish', 'Eat'), pad('swap', 'swap', 'Swap'));
   root.addEventListener('contextmenu', (e) => e.preventDefault());
   return root;
 }
